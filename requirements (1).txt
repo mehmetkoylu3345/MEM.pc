@@ -1,0 +1,9 @@
+customtkinter
+numpy
+requests
+sounddevice
+keyboard
+pyperclip
+pystray
+Pillow
+truststore
