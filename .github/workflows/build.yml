@@ -21,9 +21,13 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt pyinstaller
 
+      - name: Write repo info
+        shell: bash
+        run: echo "${{ github.repository }}" > repo.txt
+
       - name: Write version info
         shell: bash
-        run: | echo "${{ github.repository }}" > repo.txt echo "1.0.${{ github.run_number }}" > version.txt 
+        run: echo "1.0.${{ github.run_number }}" > version.txt
       - name: Build EXE
         run: pyinstaller --noconfirm --onefile --windowed --name MEM-PC --collect-all customtkinter --hidden-import pystray._win32 --collect-binaries sounddevice --add-data "repo.txt;." --add-data "version.txt;." main.py
 
