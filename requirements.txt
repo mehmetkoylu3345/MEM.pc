@@ -7,3 +7,5 @@ pyperclip
 pystray
 Pillow
 truststore
+pypdf.
+psutil
