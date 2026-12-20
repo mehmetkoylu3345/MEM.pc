@@ -20,6 +20,9 @@ try:
 except Exception:
     pass
 
+import extras
+import remote
+
 APP = "MEM-PC"
 SR = 16000
 CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -87,6 +90,15 @@ DEFAULTS = {
     "memory": [],
     "lists": {},
     "reminders": [],
+    "remote_enabled": False,
+    "remote_code": "",
+    "remote_relay": "https://ntfy.sh",
+    "remote_allow_power": False,
+    "remote_allow_close": True,
+    "city": "",
+    "country": "Turkey",
+    "prayer_alerts": False,
+    "prayer_lead": 0,
 }
 
 FOLDERS = {"indirilenler": "Downloads", "belgeler": "Documents", "masaüstü": "Desktop",
@@ -284,6 +296,8 @@ class App(ctk.CTk):
         self.sw = None
         self.dictation = False
         self.say = None
+        self.rem_lock = threading.RLock()
+        self.remote = remote.RemoteAgent(self)
         self.last_found = []
         self.hwnds = set()
         self.ui_q = queue.Queue()
@@ -297,6 +311,8 @@ class App(ctk.CTk):
         self.make_tray()
         self.after(500, self._grab_hwnd)
         threading.Thread(target=self.reminder_loop, daemon=True).start()
+        self.remote.configure()
+        extras.start_background(self)
         if self.cfg["mode"] == "hep dinle":
             self.start_always()
         if "--minimized" in sys.argv or self.cfg["start_minimized"]:
@@ -701,6 +717,11 @@ class App(ctk.CTk):
         if r is not None:
             return r
 
+        # ek özellikler (medya, hava durumu, namaz vakitleri, harcama, günlük)
+        r = extras.command(self, t, raw)
+        if r is not None:
+            return r
+
         # zaman
         if t in ("saat kaç", "saati söyle"):
             return datetime.datetime.now().strftime("Saat %H:%M")
@@ -962,6 +983,23 @@ class App(ctk.CTk):
         except Exception as e:
             log_crash(type(e), e, e.__traceback__)
 
+    # ---------- telefon bağlantısı için yardımcılar ----------
+    def save_settings(self):
+        save_json(CFG_PATH, self.cfg)
+
+    def remote_say(self, text):
+        self.add_msg("📱", text)
+        self.ui(self.show)
+        threading.Thread(target=lambda: speak(text, self.cfg["tts_rate"]), daemon=True).start()
+
+    def remote_find(self, q):
+        words = [stem(w) for w in tl(q).split() if w]
+        roots = [self.folder_path(v) for v in FOLDERS.values()]
+        hits = self.find_files(words, roots, limit=5)
+        if not hits:
+            return "Bulamadım."
+        return "\n".join(f"{i}. {os.path.basename(p)} ({os.path.basename(os.path.dirname(p))})" for i, p in enumerate(hits, 1))
+
     # ---------- hatırlatıcı ----------
     def reminder_command(self, t):
         if not any(w in t for w in ("hatırlat", "zamanlayıcı", "sayaç", "alarm", "pomodoro")):
@@ -975,7 +1013,8 @@ class App(ctk.CTk):
         if when is None:
             if any(w in t for w in ("iptal", "sil", "temizle", "durdur", "kapat")):
                 n = len(rem)
-                self.cfg["reminders"] = []
+                with self.rem_lock:
+                    rem.clear()
                 save_json(CFG_PATH, self.cfg)
                 return f"{n} kayıt iptal edildi." if n else "Kurulu bir şey yok."
             if any(w in t for w in ("göster", "listele", "neler var", "hangileri")):
@@ -1010,10 +1049,12 @@ class App(ctk.CTk):
         while True:
             try:
                 now = time.time()
-                due = [r for r in self.cfg["reminders"] if r["at"] <= now]
+                with self.rem_lock:
+                    due = [r for r in self.cfg["reminders"] if r["at"] <= now]
+                    if due:
+                        self.cfg["reminders"][:] = [r for r in self.cfg["reminders"] if r["at"] > now]
+                        save_json(CFG_PATH, self.cfg)
                 if due:
-                    self.cfg["reminders"] = [r for r in self.cfg["reminders"] if r["at"] > now]
-                    save_json(CFG_PATH, self.cfg)
                     for r in due:
                         self.fire(r, late=now - r["at"] > 90)
             except Exception as e:
@@ -1201,6 +1242,7 @@ class App(ctk.CTk):
         except Exception as e:
             out.append(f"❌ Mikrofon: {e}")
         out.append(f"✅ Kısayol: {self.cfg['hotkey']}")
+        out.append(f"📱 Telefon bağlantısı: {self.remote.status}" if self.cfg.get("remote_enabled") else "📱 Telefon bağlantısı kapalı")
         self.add_msg("Test", "\n".join(out))
 
     # ---------- ayarlar ----------
@@ -1275,6 +1317,41 @@ class App(ctk.CTk):
         switch("confirm_danger", "Kapat/uyut gibi komutlarda onay iste")
         switch("ssl_verify", "SSL sertifika doğrulaması (kapatmak güvensiz, son çare)")
 
+        head("Telefon bağlantısı (uzaktan yönetim)")
+        if not remote.valid(c.get("remote_code")):
+            c["remote_code"] = remote.new_code()
+            save_json(CFG_PATH, c)
+        switch("remote_enabled", "Telefondan yönetime izin ver")
+        switch("remote_allow_power", "Uzaktan kapat / yeniden başlat / uyut'a izin ver")
+        switch("remote_allow_close", "Uzaktan program kapatmaya izin ver")
+        entry("remote_relay", "Aktarım sunucusu (varsayılan https://ntfy.sh)")
+        label("Eşleştirme kodu (telefonda MEM > Ayarlar > Bilgisayarım bölümüne gir)")
+        code_lbl = ctk.CTkLabel(f, text=remote.pretty(c["remote_code"]), anchor="w",
+                                font=ctk.CTkFont(family="Consolas", size=16, weight="bold"))
+        code_lbl.pack(fill="x", pady=4)
+        ctk.CTkLabel(f, text="Durum: " + self.remote.status, anchor="w", text_color="gray").pack(fill="x")
+
+        def copy_code():
+            pyperclip.copy(remote.pretty(c["remote_code"]))
+
+        def make_new_code():
+            if messagebox.askyesno("MEM", "Yeni kod üretilsin mi? Telefondaki eski bağlantı çalışmaz olur.", parent=w):
+                c["remote_code"] = remote.new_code()
+                save_json(CFG_PATH, c)
+                code_lbl.configure(text=remote.pretty(c["remote_code"]))
+                self.remote.configure()
+
+        row2 = ctk.CTkFrame(f, fg_color="transparent")
+        row2.pack(fill="x", pady=4)
+        ctk.CTkButton(row2, text="Kodu kopyala", width=110, command=copy_code).pack(side="left", padx=4)
+        ctk.CTkButton(row2, text="Yeni kod üret", width=110, command=make_new_code).pack(side="left", padx=4)
+
+        head("Şehir ve namaz vakitleri")
+        entry("city", "Şehir (hava durumu ve namaz vakitleri)")
+        entry("country", "Ülke (namaz vakitleri için, ör. Turkey)")
+        switch("prayer_alerts", "Namaz vakti uyarıları")
+        entry("prayer_lead", "Kaç dakika önceden uyarsın (0 = tam vaktinde)")
+
         head("Görünüm (yeniden başlatınca tam uygulanır)")
         option("theme", "Tema", ["dark", "light", "system"])
         option("accent", "Vurgu rengi", ["blue", "green", "dark-blue"])
@@ -1288,6 +1365,10 @@ class App(ctk.CTk):
             for k, v in V.items():
                 val = v.get()
                 c[k] = val.strip() if isinstance(val, str) else val
+            try:
+                c["prayer_lead"] = max(0, int(str(c["prayer_lead"]).strip() or 0))
+            except ValueError:
+                c["prayer_lead"] = 0
             c["tts_rate"] = int(c["tts_rate"])
             c["mic_threshold"] = int(c["mic_threshold"])
             apps = {}
@@ -1325,7 +1406,7 @@ class App(ctk.CTk):
                 messagebox.showinfo("MEM", "Çökme kaydı yok.", parent=w)
 
         head("Yedek")
-        ctk.CTkLabel(f, text="Yedek dosyası Groq anahtarını da içerir, kimseyle paylaşma.", anchor="w",
+        ctk.CTkLabel(f, text="Yedek dosyası Groq anahtarını ve telefon kodunu da içerir, kimseyle paylaşma.", anchor="w",
                      text_color="gray", wraplength=400, justify="left").pack(fill="x")
         row = ctk.CTkFrame(f, fg_color="transparent")
         row.pack(fill="x", pady=6)
@@ -1339,6 +1420,7 @@ class App(ctk.CTk):
         ctk.set_appearance_mode(c["theme"])
         self.attributes("-topmost", bool(c["on_top"]))
         self.bind_hotkey()
+        self.remote.configure()
         set_autostart(bool(c["autostart"]))
         if c["tray"]:
             self.make_tray()
