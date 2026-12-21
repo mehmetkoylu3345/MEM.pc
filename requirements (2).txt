@@ -1,0 +1,13 @@
+customtkinter
+numpy
+requests
+sounddevice
+keyboard
+pyperclip
+pystray
+Pillow
+truststore
+psutil
+pypdf
+cryptography
+uiautomation

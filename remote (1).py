@@ -1,0 +1,295 @@
+# -*- coding: utf-8 -*-
+"""Telefondan bilgisayarı yönetme (MEM-PC).
+
+Nasıl çalışır:
+- PC bir eşleştirme kodu üretir (25 karakter). Telefon aynı kodu girer.
+- Kodtan iki gizli kanal adı ve bir AES-256 anahtarı türetilir. Kodun kendisi ağa hiç çıkmaz.
+- Komutlar AES-GCM ile şifrelenip ntfy tarzı bir aktarım sunucusundan (varsayılan ntfy.sh) geçer.
+  Sunucu yalnızca şifreli metni görür; kodu bilmeyen biri komut üretemez.
+- Yalnızca aşağıdaki izinli komutlar çalışır. Rastgele kabuk komutu ya da tuş yazdırma YOKTUR.
+"""
+import os
+import re
+import json
+import time
+import hmac
+import base64
+import hashlib
+import secrets
+import socket
+import ctypes
+import threading
+import subprocess
+import webbrowser
+import collections
+
+import requests
+import keyboard
+import pyperclip
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 31 karakter; I, L, O, 0, 1 yok
+CODE_LEN = 25
+DEFAULT_RELAY = "https://ntfy.sh"
+TS_WINDOW = 300          # telefon saati ile sunucu saati arasında izin verilen fark (sn)
+AAD_CMD = b"mem1c"
+AAD_RES = b"mem1r"
+POWER_CMDS = {"sleep", "shutdown", "restart"}
+
+
+# ---------------------------------------------------------------- kod ve şifreleme
+def new_code():
+    return "".join(secrets.choice(ALPHABET) for _ in range(CODE_LEN))
+
+
+def normalize(code):
+    return re.sub(r"[^A-Za-z0-9]", "", code or "").upper()
+
+
+def valid(code):
+    c = normalize(code)
+    return len(c) == CODE_LEN and all(ch in ALPHABET for ch in c)
+
+
+def pretty(code):
+    c = normalize(code)
+    return "-".join(c[i:i + 5] for i in range(0, len(c), 5))
+
+
+def derive(code):
+    ikm = normalize(code).encode("ascii")
+
+    def h(label):
+        return hmac.new(ikm, label, hashlib.sha256).digest()
+
+    return {
+        "topic_c": "mem-" + h(b"mem/topic/cmd").hex()[:32],
+        "topic_r": "mem-" + h(b"mem/topic/res").hex()[:32],
+        "key": h(b"mem/key/aes256"),
+    }
+
+
+def seal(key, obj, aad):
+    nonce = os.urandom(12)
+    data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ct = AESGCM(key).encrypt(nonce, data, aad)
+    return base64.urlsafe_b64encode(nonce + ct).rstrip(b"=").decode("ascii")
+
+
+def unseal(key, text, aad):
+    s = text.strip()
+    raw = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    return json.loads(AESGCM(key).decrypt(raw[:12], raw[12:], aad).decode("utf-8"))
+
+
+def clip_text(t, limit=1200):
+    t = str(t)
+    return t if len(t) <= limit else t[:limit - 1] + "…"
+
+
+def tl(s):
+    return s.replace("İ", "i").replace("I", "ı").lower()
+
+
+# ---------------------------------------------------------------- dinleyici
+class RemoteAgent:
+    def __init__(self, app):
+        self.app = app
+        self.gen = 0
+        self.status = "Kapalı"
+        self.seen = collections.deque(maxlen=300)
+
+    def relay(self):
+        return (self.app.cfg.get("remote_relay") or DEFAULT_RELAY).strip().rstrip("/")
+
+    def verify(self):
+        return self.app.cfg.get("ssl_verify", True)
+
+    def configure(self):
+        """Ayarlar değişince çağrılır: dinleyiciyi (yeniden) başlatır ya da durdurur."""
+        self.gen += 1
+        cfg = self.app.cfg
+        if cfg.get("remote_enabled") and valid(cfg.get("remote_code")):
+            self.status = "Bağlanıyor..."
+            threading.Thread(target=self._loop, args=(self.gen,), daemon=True).start()
+        else:
+            self.status = "Kapalı"
+
+    def _loop(self, gen):
+        k = derive(self.app.cfg["remote_code"])
+        since = "10s"
+        backoff = 3
+        while gen == self.gen:
+            try:
+                url = f"{self.relay()}/{k['topic_c']}/json?since={since}"
+                with requests.get(url, stream=True, timeout=(10, 75), verify=self.verify()) as r:
+                    if r.status_code != 200:
+                        raise RuntimeError(f"HTTP {r.status_code}")
+                    if gen == self.gen:
+                        self.status = "Bağlı ✅"
+                    backoff = 3
+                    for line in r.iter_lines(chunk_size=1):
+                        if gen != self.gen:
+                            return
+                        if not line:
+                            continue
+                        ev = json.loads(line)
+                        if ev.get("time"):
+                            since = str(int(ev["time"]))
+                        if ev.get("event") == "message":
+                            self._handle(k, ev.get("message", ""), int(ev.get("time") or 0))
+            except Exception as e:
+                if gen != self.gen:
+                    return
+                self.status = f"Bağlantı yok ({type(e).__name__}), yeniden denenecek"
+            if gen != self.gen:
+                return
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 60)
+
+    def _handle(self, k, msg, ev_time):
+        try:
+            d = unseal(k["key"], msg, AAD_CMD)
+        except Exception:
+            return  # bozuk ya da başkasının mesajı
+        mid = str(d.get("id", ""))
+        try:
+            ts = float(d.get("ts", 0))
+        except Exception:
+            return
+        if not mid or mid in self.seen:
+            return
+        if ev_time and abs(ev_time - ts) > TS_WINDOW:
+            return  # eski (tekrar oynatılmış) komut
+        self.seen.append(mid)
+        cmd = str(d.get("cmd", ""))
+        args = d.get("args") or {}
+        if not isinstance(args, dict):
+            args = {}
+        self.app.add_msg("📱", f"Telefon komutu: {cmd}" + (f" {args.get('name') or args.get('text') or args.get('url') or args.get('task') or ''}".rstrip()))
+        if cmd == "agent":
+            self._start_agent(k, mid, args)
+            return
+        try:
+            ok, text = execute(self.app, cmd, args)
+        except Exception as e:
+            ok, text = False, f"Hata: {e}"
+        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + clip_text(text, 300))
+        self._publish(k, mid, ok, text)
+
+    def _publish(self, k, mid, ok, text, final=True):
+        reply = {"id": mid, "ok": bool(ok), "text": clip_text(text), "ts": int(time.time())}
+        if not final:
+            reply["final"] = False
+        try:
+            requests.post(f"{self.relay()}/{k['topic_r']}", data=seal(k["key"], reply, AAD_RES).encode("ascii"),
+                          headers={"Content-Type": "text/plain"}, timeout=15, verify=self.verify())
+        except Exception as e:
+            self.status = f"Cevap gönderilemedi ({type(e).__name__})"
+
+    def _start_agent(self, k, mid, args):
+        """Uzun süren ekran ajanı görevi: ilerleme mesajları (final=false), sonunda tek bitiş mesajı."""
+        task = str(args.get("task", "")).strip()[:500]
+        last = [0.0]
+
+        def progress(text):
+            now = time.time()
+            if now - last[0] >= 3:
+                last[0] = now
+                self._publish(k, mid, True, text, final=False)
+
+        def done(text, ok):
+            self._publish(k, mid, ok, text)
+
+        started, msg = self.app.agent.start(task, "remote", progress, done)
+        if not started:
+            self._publish(k, mid, False, msg)
+
+
+# ---------------------------------------------------------------- komutlar
+def _clamp(v, lo, hi, default):
+    try:
+        return max(lo, min(hi, int(v)))
+    except Exception:
+        return default
+
+
+def execute(app, cmd, args):
+    """İzinli komutları çalıştırır. (başarılı_mı, metin) döner."""
+    cfg = app.cfg
+    if cmd in POWER_CMDS and not cfg.get("remote_allow_power"):
+        return False, "Uzaktan kapatma/uyutma PC'de kapalı. PC'deki Ayarlar > Telefon bağlantısı bölümünden açabilirsin."
+
+    if cmd == "agent_stop":
+        app.agent.stop()
+        return True, "Ajan durduruluyor."
+    if cmd == "agent_status":
+        return True, ("Ajan çalışıyor: " + app.agent.status) if app.agent.running else "Ajan boşta."
+    if cmd == "ping":
+        return True, f"{socket.gethostname()} açık ve bağlı."
+    if cmd == "status":
+        return True, app.sysinfo_command("sistem bilgisi") or "Bilgi alınamadı."
+    if cmd == "lock":
+        ctypes.windll.user32.LockWorkStation()
+        return True, "Bilgisayar kilitlendi."
+    if cmd in ("volume_up", "volume_down"):
+        n = _clamp(args.get("steps", 5), 1, 25, 5)
+        for _ in range(n):
+            keyboard.send("volume up" if cmd == "volume_up" else "volume down")
+        return True, "Ses artırıldı." if cmd == "volume_up" else "Ses azaltıldı."
+    if cmd == "mute":
+        keyboard.send("volume mute")
+        return True, "Ses açıldı/kapatıldı."
+    media = {"play_pause": "play/pause media", "next": "next track", "prev": "previous track", "stop": "stop media"}
+    if cmd in media:
+        keyboard.send(media[cmd])
+        return True, "Medya komutu gönderildi."
+    if cmd == "list_apps":
+        return True, ", ".join(sorted(cfg["apps"])) or "Liste boş."
+    if cmd in ("open_app", "close_app"):
+        name = tl(str(args.get("name", ""))).strip()
+        best = app.find_app(name) if name else None
+        if not best:
+            return False, "Bu program listede yok. Kullanılabilir: " + ", ".join(sorted(cfg["apps"]))
+        if cmd == "open_app":
+            app.open_target(best[1])
+            return True, f"{best[0]} açılıyor."
+        if not cfg.get("remote_allow_close", True):
+            return False, "Uzaktan program kapatma PC'de kapalı."
+        exe = app.proc_name(best[1])
+        if not exe:
+            return False, f"{best[0]} kapatılamaz."
+        r = subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=0x08000000)
+        return (r.returncode == 0), (f"{best[0]} kapatıldı." if r.returncode == 0 else f"{best[0]} çalışmıyor ya da kapatılamadı.")
+    if cmd == "open_url":
+        url = str(args.get("url", "")).strip()
+        if not re.match(r"^https?://", url, re.I):
+            return False, "Yalnızca http veya https adresleri açılır."
+        webbrowser.open(url)
+        return True, "Adres açıldı."
+    if cmd == "say":
+        text = str(args.get("text", "")).strip()[:300]
+        if not text:
+            return False, "Mesaj boş."
+        app.remote_say(text)
+        return True, "Mesaj PC'de gösterildi ve okundu."
+    if cmd == "clip":
+        text = str(args.get("text", ""))[:2000]
+        if not text:
+            return False, "Metin boş."
+        pyperclip.copy(text)
+        return True, "Metin PC panosuna kopyalandı."
+    if cmd == "find_file":
+        q = str(args.get("text", "")).strip()
+        return True, app.remote_find(q) if q else "Ne arayayım?"
+    if cmd == "sleep":
+        subprocess.Popen("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True)
+        return True, "Bilgisayar uyku moduna geçiyor."
+    if cmd in ("shutdown", "restart"):
+        delay = _clamp(args.get("delay", 30), 10, 600, 30)
+        subprocess.run(["shutdown", "/s" if cmd == "shutdown" else "/r", "/t", str(delay)], creationflags=0x08000000)
+        return True, f"{delay} sn sonra {'kapanacak' if cmd == 'shutdown' else 'yeniden başlayacak'}. İptal için 'iptal' komutunu gönder."
+    if cmd == "cancel_shutdown":
+        subprocess.run(["shutdown", "/a"], creationflags=0x08000000)
+        return True, "Kapatma/yeniden başlatma iptal edildi."
+    return False, "Bilinmeyen komut."
