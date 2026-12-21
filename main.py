@@ -1364,7 +1364,7 @@ class App(ctk.CTk):
         switch("remote_allow_power", "Uzaktan kapat / yeniden başlat / uyut'a izin ver")
         switch("remote_allow_close", "Uzaktan program kapatmaya izin ver")
         entry("remote_relay", "Aktarım sunucusu (varsayılan https://ntfy.sh)")
-        label("Eşleştirme kodu (telefonda MEM > Ayarlar > Bilgisayarım bölümüne gir)")
+        label("Eşleştirme kodu (telefonda ⚙ Ayarlar > BİLGİSAYAR > Bilgisayarım bölümüne gir)")
         code_lbl = ctk.CTkLabel(f, text=remote.pretty(c["remote_code"]), anchor="w",
                                 font=ctk.CTkFont(family="Consolas", size=16, weight="bold"))
         code_lbl.pack(fill="x", pady=4)
