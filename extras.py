@@ -191,6 +191,9 @@ def exp_save(app, rows):
         w = csv.writer(f)
         w.writerow(["tarih", "tutar", "not"])
         for dt, a, n in rows:
+            n = re.sub(r"[\r\n\t]+", " ", str(n))
+            if n[:1] in ("=", "+", "-", "@"):
+                n = "'" + n  # Excel'de formül olarak çalışmasın
             w.writerow([dt.strftime("%Y-%m-%d %H:%M"), f"{a:.2f}", n])
 
 

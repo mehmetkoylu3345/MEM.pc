@@ -23,6 +23,7 @@ except Exception:
 import extras
 import remote
 import screen_agent
+import securestore
 
 APP = "MEM-PC"
 SR = 16000
@@ -50,6 +51,8 @@ REPO = res("repo.txt", "")
 
 def log_crash(*a):
     try:
+        if os.path.exists(CRASH_PATH) and os.path.getsize(CRASH_PATH) > 512 * 1024:
+            os.replace(CRASH_PATH, CRASH_PATH + ".old")
         with open(CRASH_PATH, "a", encoding="utf-8") as f:
             f.write(f"\n[{datetime.datetime.now()}]\n" + "".join(traceback.format_exception(*a)))
     except Exception:
@@ -100,6 +103,8 @@ DEFAULTS = {
     "country": "Turkey",
     "prayer_alerts": False,
     "prayer_lead": 0,
+    "save_history": True,
+    "open_executables": True,
     "agent_enabled": False,
     "agent_vision": False,
     "agent_vision_model": "qwen/qwen3.8-27b",
@@ -120,6 +125,8 @@ def tl(s):
 
 TR_NAMES = {"Desktop": "Masaüstü", "Documents": "Belgeler", "Downloads": "İndirilenler",
             "Pictures": "Resimler", "Music": "Müzik", "Videos": "Videolar"}
+DANGEROUS_EXT = {".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".msp", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
+                 ".wsf", ".wsh", ".hta", ".jar", ".lnk", ".reg", ".dll", ".cpl", ".pif", ".gadget", ".appx", ".msix", ".apk"}
 SKIP_DIRS = {"appdata", "node_modules", ".git", "__pycache__", "$recycle.bin", "windows",
              "program files", "program files (x86)"}
 TEXT_EXT = {".txt", ".md", ".csv", ".tsv", ".json", ".log", ".py", ".js", ".html", ".xml",
@@ -183,17 +190,52 @@ def stamp(ts):
 
 
 def load_json(path, default):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+    return securestore.read_json_safe(path, default)
 
 
 def save_json(path, data):
     try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        securestore.write_json_atomic(path, data)
+    except Exception as e:
+        log_crash(type(e), e, e.__traceback__)
+
+
+SECRET_KEYS = ("groq_key", "remote_code")
+# Yedekten geri yüklenebilen (zararsız tercih) alanlar. Anahtarlar, telefon kodu, uzaktan yönetim ve ajan izinleri
+# ASLA yedekle taşınmaz: kötü niyetli bir yedek dosyası bilgisayarı başkasının koduyla eşleştiremesin.
+RESTORE_ALLOWED = {"model", "backup_model", "stt_model", "language", "translate_to", "hotkey", "mode", "wake_word",
+                   "mic_device", "mic_threshold", "speak", "tts_rate", "start_minimized", "tray", "on_top",
+                   "confirm_danger", "theme", "accent", "memory", "lists", "city", "country", "prayer_alerts",
+                   "prayer_lead", "agent_max_steps", "agent_timeout", "agent_vision_model", "save_history", "apps"}
+BAD_TARGET_CHARS = set('&|<>^%"\r\n')
+
+
+def sanitize_restore(data, defaults):
+    """Yedek dosyasından yalnızca güvenli alanları ve beklenen türde değerleri alır."""
+    out = {}
+    if not isinstance(data, dict):
+        return out
+    for k in RESTORE_ALLOWED:
+        if k not in data or k not in defaults:
+            continue
+        v = data[k]
+        if type(v) is not type(defaults[k]):
+            continue
+        if k == "apps":
+            v = {n: t for n, t in v.items()
+                 if isinstance(n, str) and isinstance(t, str) and n.strip() and t.strip()
+                 and len(n) <= 40 and len(t) <= 260 and not (BAD_TARGET_CHARS & set(t))}
+        out[k] = v
+    return out
+
+
+def save_cfg(cfg):
+    """Ayarları kaydeder: gizli alanlar DPAPI ile şifrelenir, yazma atomiktir."""
+    try:
+        data = dict(cfg)
+        for k in SECRET_KEYS:
+            data[k] = securestore.encrypt_secret(data.get(k) or "")
+        securestore.write_json_atomic(CFG_PATH, data)
     except Exception as e:
         log_crash(type(e), e, e.__traceback__)
 
@@ -205,7 +247,10 @@ RETIRED = {"llama-3.3-70b-versatile": "openai/gpt-oss-120b",
 
 def load_cfg():
     cfg = json.loads(json.dumps(DEFAULTS))
-    cfg.update(load_json(CFG_PATH, {}))
+    saved = load_json(CFG_PATH, {})
+    cfg.update(saved if isinstance(saved, dict) else {})
+    for k in SECRET_KEYS:
+        cfg[k] = securestore.decrypt_secret(cfg.get(k) or "")
     for k in ("model", "backup_model"):
         if cfg.get(k) in RETIRED:
             cfg[k] = RETIRED[cfg[k]]
@@ -247,7 +292,6 @@ _speech_proc = None
 
 
 def stop_speaking():
-    global _speech_proc
     try:
         if _speech_proc and _speech_proc.poll() is None:
             _speech_proc.terminate()
@@ -304,12 +348,14 @@ class App(ctk.CTk):
         self.dictation = False
         self.say = None
         self.rem_lock = threading.RLock()
+        self.data_dir = DATA_DIR
         self.remote = remote.RemoteAgent(self)
         self.agent = screen_agent.ScreenAgent(self)
         self.last_found = []
         self.hwnds = set()
         self.ui_q = queue.Queue()
-        self.history = load_json(HIST_PATH, [])
+        self.history = load_json(HIST_PATH, []) if self.cfg.get("save_history", True) else []
+        save_cfg(self.cfg)  # eski düz metin anahtarları şifreli biçime taşır
         self.build_ui()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         for h in self.history[-20:]:
@@ -325,6 +371,8 @@ class App(ctk.CTk):
             self.start_always()
         if "--minimized" in sys.argv or self.cfg["start_minimized"]:
             self.after(300, self.hide)
+        if securestore.last_decrypt_failed:
+            self.add_msg("Sistem", "Kayıtlı anahtarlar çözülemedi (Windows kullanıcı hesabı değişmiş olabilir). Ayarlar'dan Groq anahtarını ve telefon kodunu yeniden gir.")
         if not self.cfg["groq_key"]:
             self.after(600, self.open_settings)
 
@@ -645,7 +693,8 @@ class App(ctk.CTk):
                 reply = self.ask_ai(text)
                 self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
                 self.history = self.history[-40:]
-                save_json(HIST_PATH, self.history)
+                if self.cfg.get("save_history", True):
+                    save_json(HIST_PATH, self.history)
         except Exception as e:
             reply = f"Hata: {e}"
         say, self.say = self.say, None
@@ -680,7 +729,19 @@ class App(ctk.CTk):
         return bool(self.on_main(lambda: messagebox.askyesno("MEM", msg)))
 
     def open_target(self, target):
-        subprocess.Popen(f'start "" "{target}"', shell=True)
+        t = str(target).strip().strip('"')
+        try:
+            os.startfile(t)
+        except OSError:
+            subprocess.Popen([t], creationflags=0x08000000)
+
+    def safe_open(self, path):
+        """Dosyayı açar. 'open_executables' kapalıysa çalıştırılabilir türleri açmaz, yalnızca klasörde gösterir."""
+        if not self.cfg.get("open_executables", True) and os.path.splitext(path)[1].lower() in DANGEROUS_EXT:
+            subprocess.Popen(["explorer", f"/select,{path}"])
+            return False
+        os.startfile(path)
+        return True
 
     def local_command(self, raw):
         t = tl(raw).strip().strip(".!?").strip()
@@ -692,14 +753,14 @@ class App(ctk.CTk):
             if not fact:
                 return "Neyi hatırlamamı istiyorsun?"
             cfg["memory"].append(fact)
-            save_json(CFG_PATH, cfg)
+            save_cfg(cfg)
             return f"Tamam, aklımda: {fact}"
         if t in ("hafızayı göster", "neler hatırlıyorsun"):
             return "\n".join("- " + m for m in cfg["memory"]) or "Henüz bir şey hatırlamıyorum."
         if t in ("hafızayı temizle", "hafızayı sil"):
             if self.confirm("Tüm hafıza silinsin mi?"):
                 cfg["memory"] = []
-                save_json(CFG_PATH, cfg)
+                save_cfg(cfg)
                 return "Hafıza temizlendi."
             return "Vazgeçtim."
 
@@ -771,7 +832,7 @@ class App(ctk.CTk):
             return "Vazgeçtim."
         if t in ("bilgisayarı uyut", "uyku moduna geç", "uyku moduna al"):
             if self.confirm("Bilgisayar uyku moduna alınsın mı?"):
-                subprocess.Popen("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True)
+                subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], creationflags=0x08000000)
                 return "Uyku moduna geçiliyor."
             return "Vazgeçtim."
         if t in ("kapatmayı iptal et", "yeniden başlatmayı iptal et"):
@@ -790,14 +851,14 @@ class App(ctk.CTk):
         m = re.match(r"^(\w+) listesine (.+?) ekle$", t)
         if m:
             cfg["lists"].setdefault(m.group(1), []).append(m.group(2))
-            save_json(CFG_PATH, cfg)
+            save_cfg(cfg)
             return f"{m.group(2)} {m.group(1)} listesine eklendi."
         m = re.match(r"^(\w+) listesi(?:ni)? (oku|göster|temizle)$", t)
         if m:
             name, act = m.group(1), m.group(2)
             if act == "temizle":
                 cfg["lists"][name] = []
-                save_json(CFG_PATH, cfg)
+                save_cfg(cfg)
                 return f"{name} listesi temizlendi."
             items = cfg["lists"].get(name, [])
             return (f"{name} listesi: " + ", ".join(items)) if items else f"{name} listesi boş."
@@ -844,7 +905,8 @@ class App(ctk.CTk):
             if "özetle" in t:
                 return self.summarize_file(newest)
             if re.search(r"\baç\b", t):
-                os.startfile(newest)
+                if not self.safe_open(newest):
+                    return f"{os.path.basename(newest)} çalıştırılabilir bir dosya olduğu için açmadım, klasörde gösterdim."
                 return f"Açılıyor: {os.path.basename(newest)}"
             return f"Son indirilen dosya: {os.path.basename(newest)}"
 
@@ -857,7 +919,8 @@ class App(ctk.CTk):
             path = self.last_found[idx - 1]
             if m.group(3) == "özetle":
                 return self.summarize_file(path)
-            os.startfile(path)
+            if not self.safe_open(path):
+                return f"{os.path.basename(path)} çalıştırılabilir bir dosya olduğu için açmadım, klasörde gösterdim."
             return f"Açılıyor: {os.path.basename(path)}"
         if "klasörünü aç" in t and "dosya" in t and self.last_found:
             subprocess.Popen(["explorer", f"/select,{self.last_found[0]}"])
@@ -1024,7 +1087,7 @@ class App(ctk.CTk):
 
     # ---------- telefon bağlantısı için yardımcılar ----------
     def save_settings(self):
-        save_json(CFG_PATH, self.cfg)
+        save_cfg(self.cfg)
 
     def remote_say(self, text):
         self.add_msg("📱", text)
@@ -1054,7 +1117,7 @@ class App(ctk.CTk):
                 n = len(rem)
                 with self.rem_lock:
                     rem.clear()
-                save_json(CFG_PATH, self.cfg)
+                save_cfg(self.cfg)
                 return f"{n} kayıt iptal edildi." if n else "Kurulu bir şey yok."
             if any(w in t for w in ("göster", "listele", "neler var", "hangileri")):
                 if not rem:
@@ -1064,7 +1127,7 @@ class App(ctk.CTk):
                 now = time.time()
                 rem.append({"at": now + 1500, "text": "Pomodoro bitti, 5 dakika mola ver."})
                 rem.append({"at": now + 1800, "text": "Mola bitti, çalışmaya dön."})
-                save_json(CFG_PATH, self.cfg)
+                save_cfg(self.cfg)
                 return "Pomodoro başladı: 25 dk çalış, 5 dk mola."
             if "hatırlat" in t:
                 return "Ne zaman? Örnek: '10 dakika sonra su içmemi hatırlat' ya da 'saat 15:30'da toplantıyı hatırlat'."
@@ -1080,7 +1143,7 @@ class App(ctk.CTk):
         else:
             text = f"Hatırlatma: {msg}" if msg else "Hatırlatma zamanı"
         rem.append({"at": when, "text": text})
-        save_json(CFG_PATH, self.cfg)
+        save_cfg(self.cfg)
         self.say = f"Tamam, {stamp(when)} için kuruldu."
         return f"Tamam, {stamp(when)} için kuruldu: {text}"
 
@@ -1092,7 +1155,7 @@ class App(ctk.CTk):
                     due = [r for r in self.cfg["reminders"] if r["at"] <= now]
                     if due:
                         self.cfg["reminders"][:] = [r for r in self.cfg["reminders"] if r["at"] > now]
-                        save_json(CFG_PATH, self.cfg)
+                        save_cfg(self.cfg)
                 if due:
                     for r in due:
                         self.fire(r, late=now - r["at"] > 90)
@@ -1214,6 +1277,8 @@ class App(ctk.CTk):
             return "\n".join(parts)
         if ext == ".docx":
             with zipfile.ZipFile(path) as z:
+                if z.getinfo("word/document.xml").file_size > 30 * 1024 * 1024:
+                    raise ValueError("Belge çok büyük")
                 xml = z.read("word/document.xml").decode("utf-8", "ignore")
             xml = re.sub(r"</w:p>", "\n", xml)
             return html.unescape(re.sub(r"<[^>]+>", "", xml))
@@ -1339,6 +1404,9 @@ class App(ctk.CTk):
 
         head("Dinleme")
         option("mode", "Mod", ["kısayol", "hep dinle"])
+        ctk.CTkLabel(f, text="Dikkat: 'hep dinle' modunda ortamdaki konuşmalar, uyandırma kelimesi kontrol edilmeden önce "
+                             "tanıma için Groq'a gönderilir. Gizlilik için varsayılan 'kısayol' modunu öner.",
+                     anchor="w", text_color="gray", wraplength=400, justify="left").pack(fill="x")
         entry("hotkey", "Genel kısayol (ör. ctrl+alt+m)")
         entry("wake_word", "Uyandırma kelimesi (hep dinle modunda)")
         option("mic_device", "Mikrofon", mic_list())
@@ -1346,6 +1414,7 @@ class App(ctk.CTk):
 
         head("Ses")
         switch("speak", "Cevapları sesli oku")
+        switch("save_history", "Sohbet geçmişini bu bilgisayara kaydet")
         slider("tts_rate", "Konuşma hızı", -5, 5, 10)
 
         head("Windows")
@@ -1354,12 +1423,13 @@ class App(ctk.CTk):
         switch("tray", "Sistem tepsisine küçül")
         switch("on_top", "Her zaman üstte")
         switch("confirm_danger", "Kapat/uyut gibi komutlarda onay iste")
-        switch("ssl_verify", "SSL sertifika doğrulaması (kapatmak güvensiz, son çare)")
+        switch("open_executables", "Dosya açarken programları da çalıştır (.exe, .bat, .lnk...). Kapalıyken yalnızca klasörde gösterir")
+        switch("ssl_verify", "SSL sertifika doğrulaması (KAPATMAK GÜVENSİZ: anahtarların çalınabilir)")
 
         head("Telefon bağlantısı (uzaktan yönetim)")
         if not remote.valid(c.get("remote_code")):
             c["remote_code"] = remote.new_code()
-            save_json(CFG_PATH, c)
+            save_cfg(c)
         switch("remote_enabled", "Telefondan yönetime izin ver")
         switch("remote_allow_power", "Uzaktan kapat / yeniden başlat / uyut'a izin ver")
         switch("remote_allow_close", "Uzaktan program kapatmaya izin ver")
@@ -1376,7 +1446,7 @@ class App(ctk.CTk):
         def make_new_code():
             if messagebox.askyesno("MEM", "Yeni kod üretilsin mi? Telefondaki eski bağlantı çalışmaz olur.", parent=w):
                 c["remote_code"] = remote.new_code()
-                save_json(CFG_PATH, c)
+                save_cfg(c)
                 code_lbl.configure(text=remote.pretty(c["remote_code"]))
                 self.remote.configure()
 
@@ -1411,6 +1481,7 @@ class App(ctk.CTk):
         apps_box.pack(fill="x")
 
         def save():
+            old_ssl = c.get("ssl_verify", True)
             for k, v in V.items():
                 val = v.get()
                 c[k] = val.strip() if isinstance(val, str) else val
@@ -1418,6 +1489,11 @@ class App(ctk.CTk):
                 c["prayer_lead"] = max(0, int(str(c["prayer_lead"]).strip() or 0))
             except ValueError:
                 c["prayer_lead"] = 0
+            if old_ssl and not c.get("ssl_verify", True):
+                if not messagebox.askyesno("MEM", "SSL doğrulamasını kapatmak, ağdaki biri Groq anahtarını ve verilerini "
+                                                  "okuyabilir demektir. Yalnızca güvendiğin okul/iş ağında ve başka çare yoksa kapat.\n\n"
+                                                  "Yine de kapatılsın mı?", parent=w):
+                    c["ssl_verify"] = True
             c["agent_max_steps"] = screen_agent.clamp(c.get("agent_max_steps"), 3, 40, 15)
             c["tts_rate"] = int(c["tts_rate"])
             c["mic_threshold"] = int(c["mic_threshold"])
@@ -1428,26 +1504,30 @@ class App(ctk.CTk):
                     if a.strip() and b.strip():
                         apps[tl(a.strip())] = b.strip()
             c["apps"] = apps
-            save_json(CFG_PATH, c)
+            save_cfg(c)
             self.apply_settings()
             w.destroy()
 
         def backup():
             p = filedialog.asksaveasfilename(parent=w, defaultextension=".json", initialfile="mem-pc-yedek.json")
             if p:
-                save_json(p, c)
+                save_json(p, {k: v for k, v in c.items() if k in RESTORE_ALLOWED})
 
         def restore():
             p = filedialog.askopenfilename(parent=w, filetypes=[("JSON", "*.json")])
             if p:
-                data = load_json(p, None)
-                if isinstance(data, dict):
-                    self.cfg = json.loads(json.dumps(DEFAULTS))
-                    self.cfg.update(data)
-                    save_json(CFG_PATH, self.cfg)
+                data = sanitize_restore(load_json(p, None), DEFAULTS)
+                if data:
+                    for k, v in data.items():
+                        self.cfg[k] = v
+                    save_cfg(self.cfg)
                     self.apply_settings()
+                    messagebox.showinfo("MEM", f"{len(data)} tercih geri yüklendi. Anahtarlar, telefon kodu ve uzaktan yönetim "
+                                               "izinleri güvenlik için yedekten alınmaz.", parent=w)
                     w.destroy()
                     self.after(200, self.open_settings)
+                else:
+                    messagebox.showwarning("MEM", "Bu dosyada geri yüklenebilir güvenli ayar bulunamadı.", parent=w)
 
         def open_crash():
             if os.path.exists(CRASH_PATH):
@@ -1456,7 +1536,7 @@ class App(ctk.CTk):
                 messagebox.showinfo("MEM", "Çökme kaydı yok.", parent=w)
 
         head("Yedek")
-        ctk.CTkLabel(f, text="Yedek dosyası Groq anahtarını ve telefon kodunu da içerir, kimseyle paylaşma.", anchor="w",
+        ctk.CTkLabel(f, text="Yedek dosyası yalnızca tercihleri içerir; Groq anahtarı ve telefon kodu yedeğe girmez.", anchor="w",
                      text_color="gray", wraplength=400, justify="left").pack(fill="x")
         row = ctk.CTkFrame(f, fg_color="transparent")
         row.pack(fill="x", pady=6)
@@ -1483,5 +1563,24 @@ class App(ctk.CTk):
             self.set_status("Hazır")
 
 
+_mutex_handle = None
+
+
+def single_instance():
+    """Aynı anda yalnızca bir MEM-PC çalışsın (çift komut ve çakışan kısayolları önler)."""
+    global _mutex_handle
+    try:
+        _mutex_handle = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\MEM-PC-single-instance")
+        return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+    except Exception:
+        return True
+
+
 if __name__ == "__main__":
+    if not single_instance():
+        try:
+            ctypes.windll.user32.MessageBoxW(0, "MEM-PC zaten çalışıyor. Sistem tepsisindeki simgeye bak.", "MEM-PC", 0x40)
+        except Exception:
+            pass
+        sys.exit(0)
     App().mainloop()

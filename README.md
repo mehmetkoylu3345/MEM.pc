@@ -31,7 +31,7 @@ MEM Personal Assistant'ın Windows sürümü. Groq ile çalışır.
 
 ## Telefondan bilgisayarı yönetme
 1. PC: Ayarlar > Telefon bağlantısı > "Telefondan yönetime izin ver" anahtarını aç ve Kaydet. Ekrandaki 25 karakterlik kodu not al.
-2. Telefon: MEM menüsü > Bilgisayar > Bilgisayarım > kodu gir > "Bağla ve dene".
+2. Telefon: ⚙ Ayarlar > BİLGİSAYAR > Bilgisayarım > kodu gir > "Bağla ve dene".
 3. Sesle de çalışır: "bilgisayarı kilitle", "bilgisayarda müziği duraklat", "bilgisayarı kapat" (telefon onay sorar).
 
 Güvenlik:
@@ -44,8 +44,16 @@ Güvenlik:
 ## Ekran ajanı (deneysel)
 Fareyi ve klavyeyi kendisi kullanarak görev yapar. Windows arayüz öğelerinin adlarını okur, yapay zekâ her adımda tek hareket seçer.
 - Aç: Ayarlar > Ekran ajanı > "Ekran ajanını aç". Telefondan kullanmak için "Telefondan görev verilebilsin" de aç.
-- PC'de: "ajan: Chrome'da yarınki hava durumuna bak". Telefonda: Bilgisayarım > "Bilgisayarda görev yaptır…" ya da sesle "bilgisayarda Chrome'u açıp hava durumuna bak".
+- PC'de: "ajan: Chrome'da yarınki hava durumuna bak". Telefonda: ⚙ Ayarlar > BİLGİSAYAR > Bilgisayarım > "Bilgisayarda görev yaptır…" ya da sesle "bilgisayarda Chrome'u açıp hava durumuna bak".
 - Durdurma: fareyi sol üst köşeye götür, Ctrl+Alt+X, "ajanı durdur" ya da telefonda "Ajanı durdur".
 - Güvenlik: şifre/kart alanlarına yazmaz, terminal/PowerShell/Çalıştır kullanmaz. Gönder/sil/öde gibi adımlarda PC'de onay sorar. Telefondan başlatılan görevlerde bu adımlarda durur.
 - Ekrandaki öğe adları Groq'a gider. "Görsel mod" açılırsa ekran görüntüsü de gider; model adı Ayarlar'dan değiştirilebilir.
 - Arayüz öğeleri okunamazsa (bazı uygulamalar, oyunlar) görsel modu aç.
+
+## Güvenlik özeti
+- Groq anahtarı ve telefon kodu Windows DPAPI ile şifreli saklanır. Yedek dosyası bunları içermez.
+- Ayarlar atomik yazılır; bozulursa `.bak` yedeğinden kurtarılır.
+- Uzaktan komutlar: şifreli, tekrar oynatmaya karşı korumalı, dakikada 30 komut sınırlı, `remote.log` ile kayıt altında.
+- Dosya açarken programları (.exe, .bat, .lnk ...) çalıştırma Ayarlar'dan seçilir (varsayılan açık). Kapatırsan bu türler yalnızca klasörde gösterilir.
+- Bağımlılıklar ve GitHub eylemleri sabitlendi. Her yayında `MEM-PC.exe.sha256` dosyası vardır.
+- Ayrıntılar ve bilinen sınırlar: GUVENLIK_RAPORU.md

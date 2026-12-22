@@ -109,7 +109,7 @@ TERMINAL_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mint
 TERMINAL_TITLE_RE = re.compile(r"powershell|komut istemi|command prompt|windows terminal|^cmd\b|^çalıştır$|^run$")
 BLOCKED_APPS = {"cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "wt", "wt.exe", "regedit", "mmc"}
 BLOCKED_KEYS = {"win+r", "windows+r", "win+x", "windows+x", "ctrl+alt+delete", "ctrl+shift+esc"}
-CONFIRM_KEYS = {"alt+f4"}
+CONFIRM_KEYS = {"alt+f4", "ctrl+shift+delete", "shift+delete", "ctrl+shift+n"}
 MODS = {"ctrl", "alt", "shift", "win", "windows"}
 NAMED = {"enter", "esc", "tab", "space", "backspace", "delete", "home", "end", "pageup", "pagedown", "page up",
          "page down", "up", "down", "left", "right"} | {f"f{i}" for i in range(1, 13)}
@@ -138,7 +138,8 @@ def is_terminal(obs):
 # ---------------------------------------------------------------- gözlem
 def observe(max_items=70, max_nodes=700):
     hwnd, title, cls = fg_info()
-    obs = {"hwnd": hwnd, "title": title, "cls": cls, "elems": [], "texts": [], "uia_error": "", "win_rect": None}
+    obs = {"hwnd": hwnd, "title": title, "cls": cls, "elems": [], "texts": [], "uia_error": "", "win_rect": None,
+           "focus_pw": False}
     try:
         import uiautomation as auto
         root = auto.GetForegroundControl()
@@ -148,6 +149,11 @@ def observe(max_items=70, max_nodes=700):
     if root is None:
         return obs
     sw, sh = screen_size()
+    try:
+        fc = auto.GetFocusedControl()
+        obs["focus_pw"] = bool(fc is not None and fc.ControlTypeName == "EditControl" and fc.IsPassword)
+    except Exception:
+        pass
     try:
         wr = root.BoundingRectangle
         obs["win_rect"] = (wr.left, wr.top, wr.right, wr.bottom)
@@ -339,6 +345,8 @@ def check_step(app, action, elem, obs):
             return "refuse", "Şifre ya da kart gibi gizli alanlara yazmam; bunu sen gir"
         if action.get("id") is not None and elem is None:
             return "refuse", "Geçersiz öğe numarası"
+        if elem is None and obs.get("focus_pw"):
+            return "refuse", "Odaktaki kutu bir şifre alanı; oraya yazmam, bunu sen gir"
         if CARD_RE.search(str(action.get("text", ""))):
             return "refuse", "Kart numarası gibi veri yazmam"
     elif a == "hotkey":

@@ -22,16 +22,24 @@ import threading
 import subprocess
 import webbrowser
 import collections
+import ipaddress
+import urllib.parse
 
 import requests
 import keyboard
 import pyperclip
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+import securestore
+from screen_agent import BLOCKED_APPS
+
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 31 karakter; I, L, O, 0, 1 yok
 CODE_LEN = 25
 DEFAULT_RELAY = "https://ntfy.sh"
 TS_WINDOW = 300          # telefon saati ile sunucu saati arasında izin verilen fark (sn)
+PC_CLOCK_WINDOW = 600    # telefon saati ile PC saati arasında izin verilen fark (sn)
+RATE_LIMIT = 30          # dakikada en fazla komut
+SEEN_TTL = 3600          # işlenen komut kimliklerinin saklanma süresi (sn)
 AAD_CMD = b"mem1c"
 AAD_RES = b"mem1r"
 POWER_CMDS = {"sleep", "shutdown", "restart"}
@@ -82,6 +90,28 @@ def unseal(key, text, aad):
     return json.loads(AESGCM(key).decrypt(raw[:12], raw[12:], aad).decode("utf-8"))
 
 
+def relay_ok(url):
+    """Aktarım adresi https olmalı; http yalnızca yerel/özel ağ adreslerinde kabul edilir."""
+    try:
+        u = urllib.parse.urlparse(url)
+        host = u.hostname
+    except Exception:
+        return False
+    if not host:
+        return False
+    if u.scheme == "https":
+        return True
+    if u.scheme == "http":
+        if host in ("localhost", "127.0.0.1", "::1"):
+            return True
+        try:
+            ip = ipaddress.ip_address(host)
+            return ip.is_private or ip.is_loopback
+        except ValueError:
+            return False
+    return False
+
+
 def clip_text(t, limit=1200):
     t = str(t)
     return t if len(t) <= limit else t[:limit - 1] + "…"
@@ -97,7 +127,17 @@ class RemoteAgent:
         self.app = app
         self.gen = 0
         self.status = "Kapalı"
-        self.seen = collections.deque(maxlen=300)
+        self._times = collections.deque(maxlen=100)
+        self._clock_warn = 0.0
+        d = getattr(app, "data_dir", None)
+        self.seen_path = os.path.join(d, "remote_seen.json") if d else None
+        self.audit_path = os.path.join(d, "remote.log") if d else None
+        self.seen = {}
+        if self.seen_path:
+            data = securestore.read_json_safe(self.seen_path, {})
+            now = time.time()
+            if isinstance(data, dict):
+                self.seen = {str(k): float(v) for k, v in data.items() if isinstance(v, (int, float)) and now - v < SEEN_TTL}
 
     def relay(self):
         return (self.app.cfg.get("remote_relay") or DEFAULT_RELAY).strip().rstrip("/")
@@ -109,7 +149,9 @@ class RemoteAgent:
         """Ayarlar değişince çağrılır: dinleyiciyi (yeniden) başlatır ya da durdurur."""
         self.gen += 1
         cfg = self.app.cfg
-        if cfg.get("remote_enabled") and valid(cfg.get("remote_code")):
+        if cfg.get("remote_enabled") and valid(cfg.get("remote_code")) and not relay_ok(self.relay()):
+            self.status = "Aktarım adresi https:// ile başlamalı (yerel ağ adresleri hariç)"
+        elif cfg.get("remote_enabled") and valid(cfg.get("remote_code")):
             self.status = "Bağlanıyor..."
             threading.Thread(target=self._loop, args=(self.gen,), daemon=True).start()
         else:
@@ -161,7 +203,25 @@ class RemoteAgent:
             return
         if ev_time and abs(ev_time - ts) > TS_WINDOW:
             return  # eski (tekrar oynatılmış) komut
-        self.seen.append(mid)
+        now = time.time()
+        if abs(now - ts) > PC_CLOCK_WINDOW:
+            if now - self._clock_warn > 60:
+                self._clock_warn = now
+                self.app.add_msg("⚠️", "Telefon komutu reddedildi: PC ve telefon saatleri 10 dakikadan fazla farklı. Windows saatini senkronize et.")
+            return
+        self.seen = {m: t for m, t in self.seen.items() if now - t < SEEN_TTL}
+        self.seen[mid] = now
+        if self.seen_path:
+            try:
+                securestore.write_json_atomic(self.seen_path, self.seen)
+            except Exception:
+                pass
+        while self._times and now - self._times[0] > 60:
+            self._times.popleft()
+        if len(self._times) >= RATE_LIMIT:
+            self._publish(k, mid, False, "Çok fazla komut gönderildi, biraz bekle.")
+            return
+        self._times.append(now)
         cmd = str(d.get("cmd", ""))
         args = d.get("args") or {}
         if not isinstance(args, dict):
@@ -175,7 +235,21 @@ class RemoteAgent:
         except Exception as e:
             ok, text = False, f"Hata: {e}"
         self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + clip_text(text, 300))
+        self._audit(cmd, args, ok)
         self._publish(k, mid, ok, text)
+
+    def _audit(self, cmd, args, ok):
+        """Çalışan her telefon komutunu remote.log'a yazar (yalnızca komut adı ve kısa hedef; gizli veri yok)."""
+        if not self.audit_path:
+            return
+        try:
+            if os.path.exists(self.audit_path) and os.path.getsize(self.audit_path) > 256 * 1024:
+                os.replace(self.audit_path, self.audit_path + ".old")
+            target = str(args.get("name") or args.get("url") or "")[:60] if cmd not in ("say", "clip", "agent", "find_file") else ""
+            with open(self.audit_path, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {cmd} {target} {'ok' if ok else 'red/hata'}\n")
+        except Exception:
+            pass
 
     def _publish(self, k, mid, ok, text, final=True):
         reply = {"id": mid, "ok": bool(ok), "text": clip_text(text), "ts": int(time.time())}
@@ -252,6 +326,9 @@ def execute(app, cmd, args):
         if not best:
             return False, "Bu program listede yok. Kullanılabilir: " + ", ".join(sorted(cfg["apps"]))
         if cmd == "open_app":
+            base = best[1].strip().strip('"').replace("/", "\\").split("\\")[-1].lower()
+            if best[0] in BLOCKED_APPS or base in BLOCKED_APPS:
+                return False, "Komut satırı ve sistem araçları uzaktan açılmaz."
             app.open_target(best[1])
             return True, f"{best[0]} açılıyor."
         if not cfg.get("remote_allow_close", True):
@@ -283,7 +360,7 @@ def execute(app, cmd, args):
         q = str(args.get("text", "")).strip()
         return True, app.remote_find(q) if q else "Ne arayayım?"
     if cmd == "sleep":
-        subprocess.Popen("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True)
+        subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], creationflags=0x08000000)
         return True, "Bilgisayar uyku moduna geçiyor."
     if cmd in ("shutdown", "restart"):
         delay = _clamp(args.get("delay", 30), 10, 600, 30)
