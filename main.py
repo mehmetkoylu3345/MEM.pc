@@ -98,7 +98,7 @@ DEFAULTS = {
     "remote_code": "",
     "remote_relay": "https://ntfy.sh",
     "remote_allow_power": False,
-    "remote_allow_close": True,
+    "remote_allow_close": False,
     "city": "",
     "country": "Turkey",
     "prayer_alerts": False,
@@ -364,6 +364,7 @@ class App(ctk.CTk):
         self.bind_hotkey()
         self.make_tray()
         self.after(500, self._grab_hwnd)
+        threading.Thread(target=self.watch_show_signal, daemon=True).start()
         threading.Thread(target=self.reminder_loop, daemon=True).start()
         self.remote.configure()
         extras.start_background(self)
@@ -457,6 +458,17 @@ class App(ctk.CTk):
         self.chat.configure(state="normal")
         self.chat.delete("1.0", "end")
         self.chat.configure(state="disabled")
+
+    def watch_show_signal(self):
+        """İkinci bir MEM-PC açılmaya çalışılırsa bu pencereyi öne getirir."""
+        try:
+            k = ctypes.windll.kernel32
+            h = k.CreateEventW(None, False, False, SHOW_EVENT_NAME)
+            while True:
+                if k.WaitForSingleObject(h, 1000) == 0:  # WAIT_OBJECT_0
+                    self.ui(self.show)
+        except Exception:
+            return
 
     # ---------- pencere / tepsi ----------
     def hide(self):
@@ -1064,7 +1076,7 @@ class App(ctk.CTk):
         """Ayarlardan bağımsız her zaman sorar (ajanın riskli adımları için)."""
         def ask():
             self.show()
-            return messagebox.askyesno("MEM Ajan: onay gerekiyor", msg, parent=self)
+            return messagebox.askyesno("MEM Offhand: onay gerekiyor", msg, parent=self)
         return bool(self.on_main(ask))
 
     def agent_speak(self, text):
@@ -1072,13 +1084,13 @@ class App(ctk.CTk):
             threading.Thread(target=lambda: speak(text[:300], self.cfg["tts_rate"]), daemon=True).start()
 
     def agent_command(self, t, raw):
-        if self.agent.running and t in ("dur", "durdur", "ajanı durdur", "görevi durdur", "vazgeç", "iptal", "ajanı iptal et"):
+        if self.agent.running and t in ("dur", "durdur", "offhand durdur", "offhand'ı durdur", "offhand'i durdur", "ajanı durdur", "görevi durdur", "vazgeç", "iptal", "ajanı iptal et"):
             self.agent.stop()
             self.say = "Durduruyorum."
-            return "🤖 Ajan durduruluyor…"
-        if t in ("ajanı durdur", "görevi durdur"):
-            return "Çalışan bir ajan yok."
-        m = re.match(r"(?i)^(?:ekran ajan[ıi]|ajan|bilgisayar[ıi] kullan)\b[:,]?\s*(.+)$", raw.strip())
+            return "🤖 Offhand durduruluyor…"
+        if t in ("ajanı durdur", "görevi durdur", "offhand durdur", "offhand'ı durdur", "offhand'i durdur"):
+            return "Çalışan bir Offhand görevi yok."
+        m = re.match(r"(?i)^(?:offhand|ekran ajan[ıi]|ajan|bilgisayar[ıi] kullan)\b[:,]?\s*(.+)$", raw.strip())
         if not m:
             return None
         ok, msg = self.agent.start(m.group(1).strip(), "local")
@@ -1455,11 +1467,11 @@ class App(ctk.CTk):
         ctk.CTkButton(row2, text="Kodu kopyala", width=110, command=copy_code).pack(side="left", padx=4)
         ctk.CTkButton(row2, text="Yeni kod üret", width=110, command=make_new_code).pack(side="left", padx=4)
 
-        head("Ekran ajanı (deneysel)")
-        ctk.CTkLabel(f, text="Ajan fareyi ve klavyeyi kullanarak görev yapar: 'ajan: Chrome'da hava durumuna bak'. "
+        head("Offhand (ekran ajanı, deneysel)")
+        ctk.CTkLabel(f, text="Offhand fareyi ve klavyeyi kullanarak görev yapar: 'offhand: Chrome'da hava durumuna bak'. "
                              "Ekrandaki öğe adları yapay zekâya (Groq) gider. Durdurmak: fareyi sol üst köşeye götür ya da Ctrl+Alt+X.",
                      anchor="w", text_color="gray", wraplength=400, justify="left").pack(fill="x")
-        switch("agent_enabled", "Ekran ajanını aç")
+        switch("agent_enabled", "Offhand'ı aç")
         switch("remote_allow_agent", "Telefondan görev verilebilsin")
         switch("agent_vision", "Görsel mod (ekran görüntüsü de yapay zekâya gider)")
         entry("agent_vision_model", "Görsel model (Groq'ta görüntü destekleyen bir model)")
@@ -1576,11 +1588,25 @@ def single_instance():
         return True
 
 
+SHOW_EVENT_NAME = "Local\\MEM-PC-show-window"
+
+
+def signal_existing():
+    """Çalışan MEM-PC'ye 'pencereni göster' sinyali gönderir. Başarılıysa True."""
+    try:
+        k = ctypes.windll.kernel32
+        h = k.CreateEventW(None, False, False, SHOW_EVENT_NAME)
+        return bool(h) and bool(k.SetEvent(h))
+    except Exception:
+        return False
+
+
 if __name__ == "__main__":
     if not single_instance():
-        try:
-            ctypes.windll.user32.MessageBoxW(0, "MEM-PC zaten çalışıyor. Sistem tepsisindeki simgeye bak.", "MEM-PC", 0x40)
-        except Exception:
-            pass
+        if not signal_existing():
+            try:
+                ctypes.windll.user32.MessageBoxW(0, "MEM-PC zaten çalışıyor. Sistem tepsisindeki simgeye bak.", "MEM-PC", 0x40)
+            except Exception:
+                pass
         sys.exit(0)
     App().mainloop()

@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""MEM-PC ekran ajanı (Skydive benzeri, sadeleştirilmiş).
+"""MEM-PC Offhand: ekran ajanı (sadeleştirilmiş).
 
 Döngü: gözlemle -> yapay zekâ tek adım seçer -> uygula -> görev bitene kadar tekrarla.
 Gözlem: Windows Arayüz Otomasyonu (düğme/kutu adları). İstenirse ekran görüntüsü de eklenir (görsel mod).
 
 Güvenlik:
 - Kapalı gelir; PC Ayarlar'ından açılır. Telefondan çalıştırma ayrıca açılır.
-- Durdurma: fareyi sol üst köşeye götür, Ctrl+Alt+X, "ajanı durdur" ya da telefondan agent_stop.
+- Durdurma: fareyi sol üst köşeye götür, Ctrl+Alt+X, "offhand durdur" ya da telefondan agent_stop.
 - Şifre/kart alanlarına yazmaz, terminal/PowerShell/Çalıştır penceresine yazmaz, kabuk programı açmaz.
 - Gönder/sil/öde gibi geri alınamaz adımlarda PC'de onay sorar; telefondan başlatılan görevde bu adımlarda durur.
 - Ekrandaki metinler komut sayılmaz (yapay zekâya böyle talimat verilir) ve her adım kod tarafında da denetlenir.
@@ -391,15 +391,15 @@ class ScreenAgent:
     def start(self, task, source="local", progress=None, final=None):
         cfg = self.app.cfg
         if not cfg.get("agent_enabled"):
-            return False, "Ekran ajanı kapalı. PC'de Ayarlar > Ekran ajanı bölümünden aç."
+            return False, "Offhand kapalı. PC'de Ayarlar > Offhand bölümünden aç."
         if source == "remote" and not cfg.get("remote_allow_agent"):
-            return False, "Telefondan ekran ajanı PC'de kapalı. PC'de Ayarlar > Ekran ajanı > 'Telefondan görev verilebilsin' anahtarını aç."
+            return False, "Telefondan Offhand PC'de kapalı. PC'de Ayarlar > Offhand > 'Telefondan görev verilebilsin' anahtarını aç."
         task = (task or "").strip()
         if not task:
             return False, "Görev boş."
         with self._lock:
             if self.running:
-                return False, "Ajan zaten çalışıyor. Durdurmak için 'ajanı durdur' de."
+                return False, "Offhand zaten çalışıyor. Durdurmak için 'offhand durdur' de."
             self.running = True
             self._stop.clear()
         threading.Thread(target=self._run, args=(task, source, progress, final), daemon=True).start()
@@ -458,7 +458,7 @@ class ScreenAgent:
         max_steps = clamp(cfg.get("agent_max_steps"), 3, 40, 15)
         deadline = time.time() + clamp(cfg.get("agent_timeout"), 30, 900, 240)
         use_vision = bool(cfg.get("agent_vision"))
-        say(f"Göreve başlıyorum: {task}. Durdurmak için fareyi sol üst köşeye götür, Ctrl+Alt+X'e bas ya da 'ajanı durdur' de.")
+        say(f"Göreve başlıyorum: {task}. Durdurmak için fareyi sol üst köşeye götür, Ctrl+Alt+X'e bas ya da 'offhand durdur' de.")
         app.ui(app.hide)
         time.sleep(0.8)
         hist, last_key, repeat, refusals = [], None, 0, 0
@@ -475,7 +475,7 @@ class ScreenAgent:
                 except Exception as e:
                     return False, f"Ekran görüntüsü alınamadı: {e}"
             if not obs["elems"] and not shot and obs["uia_error"]:
-                return False, ("Arayüz öğeleri okunamadı (" + obs["uia_error"] + "). Ayarlar > Ekran ajanı > 'Görsel mod'u açıp tekrar dene.")
+                return False, ("Arayüz öğeleri okunamadı (" + obs["uia_error"] + "). Ayarlar > Offhand > 'Görsel mod'u açıp tekrar dene.")
             action = decide(app, task, obs, hist, step, max_steps, shot)
             elems = {e["id"]: e for e in obs["elems"]}
             elem = None

@@ -296,9 +296,9 @@ def execute(app, cmd, args):
 
     if cmd == "agent_stop":
         app.agent.stop()
-        return True, "Ajan durduruluyor."
+        return True, "Offhand durduruluyor."
     if cmd == "agent_status":
-        return True, ("Ajan çalışıyor: " + app.agent.status) if app.agent.running else "Ajan boşta."
+        return True, ("Offhand çalışıyor: " + app.agent.status) if app.agent.running else "Offhand boşta."
     if cmd == "ping":
         return True, f"{socket.gethostname()} açık ve bağlı."
     if cmd == "status":
