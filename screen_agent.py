@@ -455,6 +455,20 @@ class ScreenAgent:
 
     def _loop(self, task, source, say):
         app, cfg = self.app, self.app.cfg
+        # başlamadan önce tahmini planı göster
+        try:
+            plan = app.chat_call([
+                {"role": "system", "content": "Bir Windows ekran ajanının verilen görev için izleyeceği adımları Türkçe, numaralı, en fazla 6 kısa madde olarak yaz. Başka hiçbir şey yazma."},
+                {"role": "user", "content": task}], cfg["model"], 0.2).strip()[:900]
+        except Exception:
+            plan = ""
+        if self._aborted():
+            return False, "Görev durduruldu."
+        if plan:
+            say("Tahmini plan:\n" + plan)
+            # telefondan gelen görev bilgisayar başında onay beklemez
+            if source == "local" and not app.confirm_always(f"Görev: {task}\n\nTahmini plan:\n{plan}\n\nBaşlayayım mı?"):
+                return False, "Görevi iptal ettin."
         max_steps = clamp(cfg.get("agent_max_steps"), 3, 40, 15)
         deadline = time.time() + clamp(cfg.get("agent_timeout"), 30, 900, 240)
         use_vision = bool(cfg.get("agent_vision"))
