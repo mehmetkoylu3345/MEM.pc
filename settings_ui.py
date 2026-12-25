@@ -16,11 +16,12 @@ import customtkinter as ctk
 from tkinter import messagebox, filedialog
 
 GREEN, RED, AMBER = "#2e9d5b", "#d9534f", "#e0a030"
-GRAY = ("gray40", "gray62")
-CARD = ("gray92", "gray17")
-SIDE = ("gray88", "gray13")
-BG = ("gray96", "gray10")
-NAV_ON = ("gray78", "gray26")
+GRAY = ("#5b6275", "#8f97ad")
+CARD = ("#ffffff", "#171b26")
+SIDE = ("#eceef5", "#0c0f16")
+BG = ("#f5f6fa", "#10131b")
+NAV_ON = ("#dfe3fb", "#252c4a")
+ACCENT = ("#4f5bd5", "#7c87ff")
 BAD_TARGET = set('&|<>^%"\r\n')
 
 
@@ -45,6 +46,7 @@ REMOTE = lambda d: bool(d.get("remote_enabled"))
 AGENT = lambda d: bool(d.get("agent_enabled"))
 
 PAGES = [
+    ("home", "✨", "Genel bakış", "Her şeyin durumu tek ekranda", [C("home")]),
     ("general", "🏠", "Genel", "Başlatma ve pencere davranışı", [
         S("autostart", "switch", "Windows açılışında başlat", "Bilgisayar açılınca MEM-PC arka planda hazır olur.", kw="otomatik başlat açılış"),
         S("start_minimized", "switch", "Küçültülmüş başla", "Açılışta pencere gelmez; kısayolla ya da tepsi simgesiyle çağırırsın."),
@@ -125,6 +127,13 @@ PAGES = [
     ]),
     ("about", "ℹ️", "Hakkında", "Sürüm, kayıt dosyaları ve araçlar", [C("about")]),
 ]
+SECTIONS = {"autostart": "Başlangıç", "on_top": "Pencere ve onaylar", "groq_key": "Bağlantı", "model": "Modeller", "language": "Diller",
+            "mode": "Dinleme", "mic_device": "Mikrofon", "speak": "Sesli cevap", "remote_enabled": "İzinler", "remote_relay": "Gelişmiş",
+            "agent_enabled": "Çalıştırma", "agent_vision": "Görsel mod", "agent_max_steps": "Sınırlar", "city": "Konum ve namaz"}
+for _p in PAGES:
+    for _sp in _p[4]:
+        if _sp["key"] in SECTIONS:
+            _sp["sec"] = SECTIONS[_sp["key"]]
 PAGE_BY_ID = {p[0]: p for p in PAGES}
 SECRET_KEYS = ("groq_key", "remote_code")
 EXTRA_KEYS = ("apps", "memory", "remote_code")
@@ -170,7 +179,9 @@ class SettingsWindow(ctk.CTkToplevel):
         self.meter_running = False
         self.meter_level = 0.0
         self._build_shell()
-        self.show_page(page if page in PAGE_BY_ID else "general")
+        self.show_page(page if page in PAGE_BY_ID else "home")
+        for i, pg in enumerate(PAGES[:9]):
+            self.bind(f"<Control-Key-{i + 1}>", lambda e, p=pg[0]: self.show_page(p))
         self.protocol("WM_DELETE_WINDOW", self.try_close)
         self.bind("<Control-s>", lambda e: self.commit(False))
         self.bind("<Escape>", lambda e: self.try_close())
@@ -195,7 +206,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.search_var.trace_add("write", lambda *a: self._on_search())
         self.nav = {}
         for pid, icon, title, sub, specs in PAGES:
-            b = ctk.CTkButton(side, text=f"{icon}   {title}", anchor="w", height=38, corner_radius=8, fg_color="transparent",
+            b = ctk.CTkButton(side, text=f"{icon}   {title}", anchor="w", height=42, corner_radius=12, fg_color="transparent",
                               text_color=("gray10", "gray92"), hover_color=NAV_ON, command=lambda p=pid: self.show_page(p))
             b.pack(fill="x", padx=10, pady=1)
             self.nav[pid] = b
@@ -229,8 +240,8 @@ class SettingsWindow(ctk.CTkToplevel):
         self.btn_apply = ctk.CTkButton(foot, text="Uygula", width=90, fg_color=("gray70", "gray30"), hover_color=("gray60", "gray38"),
                                        text_color=("gray10", "gray95"), command=lambda: self.commit(False))
         self.btn_apply.pack(side="right", padx=6, pady=10)
-        ctk.CTkButton(foot, text="İptal", width=80, fg_color="transparent", border_width=1, text_color=("gray10", "gray90"),
-                      command=self.try_close).pack(side="right", padx=6, pady=10)
+        ctk.CTkButton(foot, text="Geri al", width=80, fg_color="transparent", border_width=1, text_color=("gray10", "gray90"),
+                      command=self.undo).pack(side="right", padx=6, pady=10)
         self.btn_reset = ctk.CTkButton(foot, text="Bu sayfayı varsayılana döndür", width=190, fg_color="transparent", border_width=1,
                                        text_color=("gray30", "gray70"), command=self.reset_page)
         self.btn_reset.pack(side="right", padx=6, pady=10)
@@ -303,7 +314,9 @@ class SettingsWindow(ctk.CTkToplevel):
             sp["_frame"] = frame
             return
         danger = sp.get("danger")
-        card = ctk.CTkFrame(parent, corner_radius=10, fg_color=CARD, border_width=1 if danger else 0, border_color=RED if danger else CARD)
+        if sp.get("sec") and not tag:
+            ctk.CTkLabel(parent, text=sp["sec"], font=ctk.CTkFont(size=13, weight="bold"), text_color=ACCENT).pack(anchor="w", padx=8, pady=(14, 2))
+        card = ctk.CTkFrame(parent, corner_radius=14, fg_color=CARD, border_width=1 if danger else 0, border_color=RED if danger else CARD)
         card.pack(fill="x", padx=2, pady=5)
         card.grid_columnconfigure(0, weight=1)
         left = ctk.CTkFrame(card, fg_color="transparent")
@@ -820,7 +833,8 @@ class SettingsWindow(ctk.CTkToplevel):
                         pass
                 lb = self.lablbl.get(key)
                 if lb is not None and lb.winfo_exists() and key != "remote_code":
-                    lb.configure(text_color=("gray10", "gray92") if ok else ("gray55", "gray45"))
+                    changed = str(self.d.get(key)) != str(self.orig.get(key))
+                    lb.configure(text=sp["label"] + ("   ● değişti" if changed else ""), text_color=("gray10", "gray92") if ok else ("gray55", "gray45"))
             elif sp.get("block") == "phone_code":
                 for w in self.ctrl.get("remote_code", []):
                     try:
@@ -906,6 +920,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.d = copy.deepcopy(new)
         self._update_dirty()
         self.dirty_lbl.configure(text="✓ Kaydedildi", text_color=GREEN)
+        self.toast("✓  Ayarlar uygulandı")
         if accent_changed:
             messagebox.showinfo("MEM", "Vurgu rengi programı yeniden başlatınca tam uygulanır.", parent=self)
         if close:
@@ -921,6 +936,53 @@ class SettingsWindow(ctk.CTkToplevel):
                 return
         self.meter_running = False
         self.destroy()
+
+    def undo(self):
+        if self.d == self.orig:
+            return
+        self.d = copy.deepcopy(self.orig)
+        self.errors.clear()
+        self.apps_pairs = [[n, t] for n, t in self.d["apps"].items()]
+        self._update_dirty()
+        self.show_page(self.page_id or "home")
+        self.toast("↩  Değişiklikler geri alındı")
+
+    def toast(self, msg):
+        t = ctk.CTkLabel(self, text=f"   {msg}   ", height=40, corner_radius=12, fg_color=ACCENT, text_color="white")
+        t.place(relx=1.0, rely=1.0, x=-20, y=-72, anchor="se")
+        self.after(2200, t.destroy)
+
+    def blk_home(self, parent):
+        root = ctk.CTkFrame(parent, fg_color="transparent")
+        root.pack(fill="x")
+        d = self.d
+        checks = [("Groq anahtarı", d.get("groq_key"), "ai"), ("Şehir", d.get("city"), "features"), ("Telefon bağlantısı", d.get("remote_enabled"), "phone")]
+        done = sum(1 for c in checks if c[1])
+        hero = ctk.CTkFrame(root, corner_radius=16, fg_color=NAV_ON)
+        hero.pack(fill="x", padx=2, pady=5)
+        ctk.CTkLabel(hero, text="MEM hazır 🎉" if done == 3 else f"Kurulum: {done}/3 tamam", font=self.f_title).pack(anchor="w", padx=18, pady=(14, 4))
+        bar = ctk.CTkProgressBar(hero, height=8, progress_color=ACCENT)
+        bar.set(done / 3)
+        bar.pack(fill="x", padx=18, pady=(0, 16))
+        grid = ctk.CTkFrame(root, fg_color="transparent")
+        grid.pack(fill="x")
+        tiles = [("🧠 Yapay zekâ", d.get("groq_key"), "Anahtar ayarlı", "Anahtar gerekli", "ai"),
+                 ("📱 Telefon", d.get("remote_enabled"), "Açık", "Kapalı", "phone"),
+                 ("🤖 Offhand", d.get("agent_enabled"), "Açık", "Kapalı", "offhand")]
+        for i, (name, on, yes, no, pid) in enumerate(tiles):
+            grid.grid_columnconfigure(i, weight=1, uniform="t")
+            t = ctk.CTkFrame(grid, corner_radius=16, fg_color=CARD)
+            t.grid(row=0, column=i, sticky="nsew", padx=4, pady=5)
+            ctk.CTkLabel(t, text=name, font=self.f_label).pack(anchor="w", padx=14, pady=(12, 0))
+            ctk.CTkLabel(t, text="● " + (yes if on else no), text_color=GREEN if on else GRAY).pack(anchor="w", padx=14)
+            ctk.CTkButton(t, text="Yönet →", height=30, command=lambda p=pid: self.show_page(p)).pack(fill="x", padx=14, pady=12)
+        ctk.CTkLabel(root, text="Hızlı ayarlar", font=self.f_label, text_color=ACCENT).pack(anchor="w", padx=8, pady=(14, 2))
+        quick = ctk.CTkFrame(root, corner_radius=16, fg_color=CARD)
+        quick.pack(fill="x", padx=2, pady=5)
+        for key, label in [("speak", "Cevapları sesli oku"), ("autostart", "Windows ile başlat"), ("tray", "Kapatınca tepsiye küçül"), ("prayer_alerts", "Namaz vakti uyarıları")]:
+            v = ctk.BooleanVar(value=bool(d.get(key)))
+            ctk.CTkSwitch(quick, text=label, variable=v, command=lambda k=key, v=v: self.set(k, v.get())).pack(anchor="w", padx=18, pady=9)
+        return root
 
     def reset_page(self):
         if self.searching or not self.page_id:
