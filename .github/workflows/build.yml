@@ -33,7 +33,9 @@ jobs:
       - name: Write version info
         shell: bash
         run: echo "1.0.${{ github.run_number }}" > version.txt
-
+      - name: Test
+        run: python test_mem.py
+      
       - name: Build EXE
         run: pyinstaller --noconfirm --onefile --windowed --name MEM-PC --collect-all customtkinter --hidden-import pystray._win32 --collect-binaries sounddevice --add-data "repo.txt;." --add-data "version.txt;." main.py
 
