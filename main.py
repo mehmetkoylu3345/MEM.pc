@@ -755,9 +755,53 @@ class App(ctk.CTk):
         os.startfile(path)
         return True
 
+    def routine_command(self, t):
+        path = os.path.join(DATA_DIR, "routines.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                items = json.load(f)
+        except (OSError, ValueError):
+            items = {}
+
+        def save():
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(items, f, ensure_ascii=False, indent=1)
+
+        m = re.match(r"^rutin ekle\s+([^:]+):\s*(.+)$", t)
+        if m:
+            name, parts = m.group(1).strip(), [p.strip() for p in m.group(2).split(",") if p.strip()]
+            # yalnızca tanımlı programlar ve https siteleri (rastgele dosya çalıştırılamasın)
+            bad = [p for p in parts if not (p.startswith("https://") or self.find_app(p))]
+            if bad:
+                return "Tanımadığım öğe: " + ", ".join(bad) + ". Ayarlardaki program adlarını ya da https adresi kullan."
+            items[name] = parts
+            save()
+            return f"“{name}” rutini kaydedildi. Adını söylemen yeterli."
+        if t == "rutinler":
+            return "\n".join(f"• {k}: {', '.join(v)}" for k, v in items.items()) or "Henüz rutin yok. Örnek: rutin ekle işe başla: chrome, not defteri"
+        if t.startswith("rutin sil "):
+            if items.pop(t[10:].strip(), None) is None:
+                return "Böyle bir rutin yok."
+            save()
+            return "Rutin silindi."
+        if t not in items:
+            return None
+        failed = []
+        for p in items[t]:
+            try:
+                app = None if p.startswith("https://") else self.find_app(p)
+                self.open_target(app[1] if app else p)
+            except Exception:
+                failed.append(p)
+        return "Açılamadı: " + ", ".join(failed) if failed else f"“{t}” rutini çalıştırıldı."
+
     def local_command(self, raw):
         t = tl(raw).strip().strip(".!?").strip()
         cfg = self.cfg
+
+        r = self.routine_command(t)
+        if r:
+            return r
 
         # hafıza
         if re.match(r"^hatırla\b", t):
