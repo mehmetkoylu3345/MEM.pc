@@ -53,7 +53,7 @@ PAGES = [
         S("tray", "switch", "Pencereyi kapatınca sistem tepsisine küçül",
           "Açıkken X'e basınca program kapanmaz, saatin yanındaki ^ simgesinde çalışmaya devam eder (kısayol ve telefon komutları için gerekli). "
           "Kapatırsan X programı tamamen kapatır.", kw="tepsi x kapat"),
-        S("on_top", "switch", "Her zaman üstte", "MEM penceresi diğer pencerelerin önünde kalır."),
+        S("on_top", "switch", "Her zaman üstte", "Karrivan penceresi diğer pencerelerin önünde kalır."),
         S("confirm_danger", "switch", "Kapat / uyut / yeniden başlat komutlarında onay iste",
           "Sesle ya da yazıyla verilen güç komutlarından önce 'Emin misin?' sorar.", kw="güç onay"),
     ]),
@@ -152,7 +152,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def __init__(self, app, ctx, page=None):
         super().__init__(app)
         self.app, self.ctx = app, ctx
-        self.title("MEM ayarları")
+        self.title("Karrivan ayarları")
         w, h = 1040, 740
         self.geometry(f"{w}x{h}+{max(0, (self.winfo_screenwidth() - w) // 2)}+{max(0, (self.winfo_screenheight() - h) // 3)}")
         self.minsize(880, 580)
@@ -198,7 +198,7 @@ class SettingsWindow(ctk.CTkToplevel):
         side = ctk.CTkFrame(self, width=250, corner_radius=0, fg_color=SIDE)
         side.grid(row=0, column=0, sticky="nsw")
         side.grid_propagate(False)
-        ctk.CTkLabel(side, text="MEM", font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", padx=18, pady=(18, 0))
+        ctk.CTkLabel(side, text="Karrivan", font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", padx=18, pady=(18, 0))
         ctk.CTkLabel(side, text="Ayarlar", font=self.f_small, text_color=GRAY).pack(anchor="w", padx=19, pady=(0, 10))
         self.search_var = ctk.StringVar()
         self.search_entry = ctk.CTkEntry(side, textvariable=self.search_var, placeholder_text="Ayarlarda ara (Ctrl+F)", height=34)
@@ -542,7 +542,7 @@ class SettingsWindow(ctk.CTkToplevel):
     def blk_phone_code(self, parent):
         c = self._card(parent)
         ctk.CTkLabel(c, text="Eşleştirme kodu", font=self.f_label).pack(anchor="w", padx=16, pady=(12, 0))
-        ctk.CTkLabel(c, text="Telefonda MEM'de ⚙ Ayarlar > BİLGİSAYAR > Bilgisayarım bölümüne bu kodu gir. Kodu bilen, izinli komutları çalıştırabilir: parola gibi sakla.",
+        ctk.CTkLabel(c, text="Telefonda Karrivan'da ⚙ Ayarlar > BİLGİSAYAR > Bilgisayarım bölümüne bu kodu gir. Kodu bilen, izinli komutları çalıştırabilir: parola gibi sakla.",
                      font=self.f_small, text_color=GRAY, wraplength=700, justify="left", anchor="w").pack(anchor="w", padx=16)
         row = ctk.CTkFrame(c, fg_color="transparent")
         row.pack(fill="x", padx=16, pady=(8, 12))
@@ -566,7 +566,7 @@ class SettingsWindow(ctk.CTkToplevel):
             self.after(1500, lambda: copy_b.winfo_exists() and copy_b.configure(text="Kopyala"))
 
         def new():
-            if messagebox.askyesno("MEM", "Yeni kod üretilsin mi? Telefondaki eski bağlantı çalışmaz olur ve yeni kodu telefona girmen gerekir.", parent=self):
+            if messagebox.askyesno("Karrivan", "Yeni kod üretilsin mi? Telefondaki eski bağlantı çalışmaz olur ve yeni kodu telefona girmen gerekir.", parent=self):
                 self.set("remote_code", self.ctx.remote.new_code())
                 shown[0] = True
                 render()
@@ -663,7 +663,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def blk_memory_editor(self, parent):
         c = self._card(parent)
-        ctk.CTkLabel(c, text="MEM'in hatırladıkları", font=self.f_label).pack(anchor="w", padx=16, pady=(12, 0))
+        ctk.CTkLabel(c, text="Karrivan'ın hatırladıkları", font=self.f_label).pack(anchor="w", padx=16, pady=(12, 0))
         ctk.CTkLabel(c, text="'hatırla: ...' dediklerin burada görünür. Yapay zekâ bunları cevaplarken kullanır. İstediğini silebilirsin.",
                      font=self.f_small, text_color=GRAY, wraplength=700, justify="left", anchor="w").pack(anchor="w", padx=16)
         box = ctk.CTkFrame(c, fg_color="transparent")
@@ -702,7 +702,7 @@ class SettingsWindow(ctk.CTkToplevel):
         ent.bind("<Return>", lambda e: add())
         ctk.CTkButton(row, text="Ekle", width=70, command=add).pack(side="left", padx=6)
         ctk.CTkButton(row, text="Hepsini sil", width=100, fg_color="transparent", border_width=1, text_color=RED,
-                      command=lambda: messagebox.askyesno("MEM", "Tüm hafıza silinsin mi?", parent=self) and (self.set("memory", []), draw())).pack(side="right")
+                      command=lambda: messagebox.askyesno("Karrivan", "Tüm hafıza silinsin mi?", parent=self) and (self.set("memory", []), draw())).pack(side="right")
         return c
 
     def blk_security_actions(self, parent):
@@ -724,7 +724,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def blk_about(self, parent):
         c = self._card(parent)
-        ctk.CTkLabel(c, text=f"MEM Personal Assistant  ·  Windows sürümü {self.ctx.VERSION}", font=self.f_label).pack(anchor="w", padx=16, pady=(14, 2))
+        ctk.CTkLabel(c, text=f"Karrivan Personal Assistant  ·  Windows sürümü {self.ctx.VERSION}", font=self.f_label).pack(anchor="w", padx=16, pady=(14, 2))
         ctk.CTkLabel(c, text=f"Veri klasörü: {self.ctx.DATA_DIR}\nGitHub: {self.ctx.REPO or '(bilinmiyor)'}", font=self.f_small, text_color=GRAY, justify="left", anchor="w").pack(anchor="w", padx=16)
         outline = dict(fg_color="transparent", border_width=1, text_color=("gray20", "gray85"))
         r = ctk.CTkFrame(c, fg_color="transparent")
@@ -867,7 +867,7 @@ class SettingsWindow(ctk.CTkToplevel):
             self.dirty_lbl.configure(text="✓ Tüm değişiklikler kaydedildi", text_color=GRAY)
         self.btn_apply.configure(state="normal" if dirty else "disabled")
         self.btn_save.configure(text="Kaydet ve kapat" if dirty else "Kapat")
-        self.title("MEM ayarları" + (" *" if dirty else ""))
+        self.title("Karrivan ayarları" + (" *" if dirty else ""))
 
     # ------------------------------------------------------------ kaydet / iptal
     def _validate_all(self):
@@ -892,21 +892,21 @@ class SettingsWindow(ctk.CTkToplevel):
             new[k] = str(new.get(k) or "").strip()
         o = self.orig
         if o.get("ssl_verify", True) and not new.get("ssl_verify", True):
-            if not messagebox.askyesno("MEM", "SSL doğrulamasını kapatmak, ağdaki biri Groq anahtarını ve verilerini okuyabilir demektir.\n"
+            if not messagebox.askyesno("Karrivan", "SSL doğrulamasını kapatmak, ağdaki biri Groq anahtarını ve verilerini okuyabilir demektir.\n"
                                               "Yalnızca güvendiğin okul/iş ağında ve başka çare yoksa kapat.\n\nYine de kapatılsın mı?", parent=self):
                 self.d["ssl_verify"] = True
                 self.show_page(self.page_id or "security")
                 self._update_dirty()
                 return False
         if not o.get("remote_allow_power") and new.get("remote_allow_power"):
-            if not messagebox.askyesno("MEM", "Telefondan bilgisayarı kapatma, yeniden başlatma ve uyutma açılsın mı?\n"
+            if not messagebox.askyesno("Karrivan", "Telefondan bilgisayarı kapatma, yeniden başlatma ve uyutma açılsın mı?\n"
                                               "Telefon eşleştirme kodunu bilen herkes bunu yapabilir.", parent=self):
                 self.d["remote_allow_power"] = False
                 self.show_page(self.page_id or "phone")
                 self._update_dirty()
                 return False
         if not o.get("remote_allow_agent") and new.get("remote_allow_agent"):
-            if not messagebox.askyesno("MEM", "Telefondan Offhand'a görev verilebilsin mi?\nOffhand bu bilgisayarın ekranını, faresini ve klavyesini kullanır.", parent=self):
+            if not messagebox.askyesno("Karrivan", "Telefondan Offhand'a görev verilebilsin mi?\nOffhand bu bilgisayarın ekranını, faresini ve klavyesini kullanır.", parent=self):
                 self.d["remote_allow_agent"] = False
                 self.show_page(self.page_id or "offhand")
                 self._update_dirty()
@@ -922,14 +922,14 @@ class SettingsWindow(ctk.CTkToplevel):
         self.dirty_lbl.configure(text="✓ Kaydedildi", text_color=GREEN)
         self.toast("✓  Ayarlar uygulandı")
         if accent_changed:
-            messagebox.showinfo("MEM", "Vurgu rengi programı yeniden başlatınca tam uygulanır.", parent=self)
+            messagebox.showinfo("Karrivan", "Vurgu rengi programı yeniden başlatınca tam uygulanır.", parent=self)
         if close:
             self.destroy()
         return True
 
     def try_close(self):
         if self.d != self.orig:
-            r = messagebox.askyesnocancel("MEM", "Kaydedilmemiş değişiklikler var. Kaydedilsin mi?", parent=self)
+            r = messagebox.askyesnocancel("Karrivan", "Kaydedilmemiş değişiklikler var. Kaydedilsin mi?", parent=self)
             if r is None:
                 return
             if r and not self.commit(False):
@@ -960,7 +960,7 @@ class SettingsWindow(ctk.CTkToplevel):
         done = sum(1 for c in checks if c[1])
         hero = ctk.CTkFrame(root, corner_radius=16, fg_color=NAV_ON)
         hero.pack(fill="x", padx=2, pady=5)
-        ctk.CTkLabel(hero, text="MEM hazır 🎉" if done == 3 else f"Kurulum: {done}/3 tamam", font=self.f_title).pack(anchor="w", padx=18, pady=(14, 4))
+        ctk.CTkLabel(hero, text="Karrivan hazır 🎉" if done == 3 else f"Kurulum: {done}/3 tamam", font=self.f_title).pack(anchor="w", padx=18, pady=(14, 4))
         bar = ctk.CTkProgressBar(hero, height=8, progress_color=ACCENT)
         bar.set(done / 3)
         bar.pack(fill="x", padx=18, pady=(0, 16))
@@ -990,7 +990,7 @@ class SettingsWindow(ctk.CTkToplevel):
         keys = [sp["key"] for sp in PAGE_BY_ID[self.page_id][4] if sp["key"] and sp["key"] not in SECRET_KEYS]
         if not keys:
             return
-        if not messagebox.askyesno("MEM", f"'{PAGE_BY_ID[self.page_id][2]}' sayfasındaki ayarlar varsayılana dönsün mü?\n(Anahtarlar ve telefon kodu değişmez. Uygula'ya basana kadar kaydedilmez.)", parent=self):
+        if not messagebox.askyesno("Karrivan", f"'{PAGE_BY_ID[self.page_id][2]}' sayfasındaki ayarlar varsayılana dönsün mü?\n(Anahtarlar ve telefon kodu değişmez. Uygula'ya basana kadar kaydedilmez.)", parent=self):
             return
         for k in keys:
             self.d[k] = copy.deepcopy(self.ctx.DEFAULTS[k])
@@ -1001,7 +1001,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.show_page(self.page_id)
 
     def reset_all(self):
-        if not messagebox.askyesno("MEM", "TÜM ayarlar varsayılana dönsün mü? (Groq anahtarı ve telefon kodu korunur. Uygula'ya basana kadar kaydedilmez.)", parent=self):
+        if not messagebox.askyesno("Karrivan", "TÜM ayarlar varsayılana dönsün mü? (Groq anahtarı ve telefon kodu korunur. Uygula'ya basana kadar kaydedilmez.)", parent=self):
             return
         for k in self.keys:
             if k not in SECRET_KEYS:
@@ -1016,7 +1016,7 @@ class SettingsWindow(ctk.CTkToplevel):
         p = filedialog.asksaveasfilename(parent=self, defaultextension=".json", initialfile="mem-pc-yedek.json", filetypes=[("JSON", "*.json")])
         if p:
             self.ctx.save_json(p, {k: self.d[k] for k in self.ctx.RESTORE_ALLOWED if k in self.d})
-            messagebox.showinfo("MEM", "Tercihler yedeklendi. Dosyada anahtar ya da telefon kodu yok.", parent=self)
+            messagebox.showinfo("Karrivan", "Tercihler yedeklendi. Dosyada anahtar ya da telefon kodu yok.", parent=self)
 
     def restore(self):
         p = filedialog.askopenfilename(parent=self, filetypes=[("JSON", "*.json")])
@@ -1024,28 +1024,28 @@ class SettingsWindow(ctk.CTkToplevel):
             return
         data = self.ctx.sanitize_restore(self.ctx.load_json(p, None), self.ctx.DEFAULTS)
         if not data:
-            messagebox.showwarning("MEM", "Bu dosyada geri yüklenebilir güvenli ayar bulunamadı.", parent=self)
+            messagebox.showwarning("Karrivan", "Bu dosyada geri yüklenebilir güvenli ayar bulunamadı.", parent=self)
             return
         for k, v in data.items():
             self.d[k] = v
         self.apps_pairs = [[n, t] for n, t in self.d["apps"].items()]
         self._update_dirty()
-        messagebox.showinfo("MEM", f"{len(data)} tercih yüklendi. Kaydetmek için Uygula'ya bas. Anahtarlar, telefon kodu ve uzaktan yönetim izinleri yedekten alınmaz.", parent=self)
+        messagebox.showinfo("Karrivan", f"{len(data)} tercih yüklendi. Kaydetmek için Uygula'ya bas. Anahtarlar, telefon kodu ve uzaktan yönetim izinleri yedekten alınmaz.", parent=self)
         self.show_page(self.page_id or "security")
 
     def clear_history(self):
-        if messagebox.askyesno("MEM", "Sohbet geçmişi silinsin mi?", parent=self):
+        if messagebox.askyesno("Karrivan", "Sohbet geçmişi silinsin mi?", parent=self):
             self.app.clear_chat()
-            messagebox.showinfo("MEM", "Sohbet geçmişi silindi.", parent=self)
+            messagebox.showinfo("Karrivan", "Sohbet geçmişi silindi.", parent=self)
 
     def _open_path(self, path, missing_msg):
         if os.path.exists(path):
             try:
                 os.startfile(path)
             except Exception as e:
-                messagebox.showwarning("MEM", f"Açılamadı: {e}", parent=self)
+                messagebox.showwarning("Karrivan", f"Açılamadı: {e}", parent=self)
         elif missing_msg:
-            messagebox.showinfo("MEM", missing_msg, parent=self)
+            messagebox.showinfo("Karrivan", missing_msg, parent=self)
 
     # ------------------------------------------------------------ testler (arka planda)
     def _test_groq(self, res, btn):
@@ -1111,7 +1111,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
         def run():
             try:
-                self.ctx.speak("Merhaba, ben MEM. Sesim böyle duyuluyor.", rate)
+                self.ctx.speak("Merhaba, ben Karrivan. Sesim böyle duyuluyor.", rate)
                 msg, col = "", GRAY
             except Exception as e:
                 msg, col = f"❌ Ses okunamadı: {type(e).__name__}", RED
@@ -1149,7 +1149,7 @@ class SettingsWindow(ctk.CTkToplevel):
         btn.configure(state="normal", text="Mikrofonu dene (5 sn)")
         lvl.configure(text="Hata!" if err else "Bitti", text_color=RED if err else GRAY)
         if err:
-            messagebox.showwarning("MEM", f"Mikrofon açılamadı.\n{err}", parent=self)
+            messagebox.showwarning("Karrivan", f"Mikrofon açılamadı.\n{err}", parent=self)
 
     def _done_test(self, res, btn, msg, col):
         if res.winfo_exists():

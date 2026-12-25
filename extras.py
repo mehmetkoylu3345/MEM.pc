@@ -23,7 +23,7 @@ def get_json(app, url, params=None):
 
 
 def data_dir(app):
-    d = os.path.join(app.folder_path("Documents"), "MEM")
+    d = os.path.join(app.folder_path("Documents"), "Karrivan")
     os.makedirs(d, exist_ok=True)
     return d
 

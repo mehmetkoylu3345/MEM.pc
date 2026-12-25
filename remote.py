@@ -234,7 +234,7 @@ class RemoteAgent:
             ok, text = execute(self.app, cmd, args)
         except Exception as e:
             ok, text = False, f"Hata: {e}"
-        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else clip_text(text, 300)))
+        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else "Hafıza eşitlendi." if cmd == "mem_sync" and ok else clip_text(text, 300)))
         self._audit(cmd, args, ok)
         self._publish(k, mid, ok, text)
 
@@ -359,6 +359,18 @@ def execute(app, cmd, args):
     if cmd == "get_clip":
         text = str(pyperclip.paste() or "")[:2000]
         return (True, text) if text else (False, "PC panosunda metin yok.")
+    if cmd == "mem_sync":
+        theirs = [str(x).strip()[:300] for x in (args.get("items") or []) if str(x).strip()]
+        mine = list(cfg["memory"])
+        for x in theirs:
+            if x not in cfg["memory"]:
+                cfg["memory"].append(x)
+        app.save_settings()
+        back = []
+        for x in reversed(mine):  # en yeniler önce, cevap sınırına sığdığı kadar
+            if x not in theirs and len(json.dumps(back + [x], ensure_ascii=False)) <= 1150:
+                back.append(x)
+        return True, json.dumps(back, ensure_ascii=False)
     if cmd == "find_file":
         q = str(args.get("text", "")).strip()
         return True, app.remote_find(q) if q else "Ne arayayım?"

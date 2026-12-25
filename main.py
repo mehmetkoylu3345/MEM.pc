@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""MEM Personal Assistant - Windows sürümü"""
+"""Karrivan Personal Assistant - Windows sürümü"""
 import os, sys, io, re, json, time, wave, queue, ctypes, datetime, threading, webbrowser, subprocess, traceback, html, socket, zipfile
 
 import numpy as np
@@ -337,7 +337,7 @@ class App(ctk.CTk):
         except Exception:
             ctk.set_default_color_theme("blue")
         super().__init__()
-        self.title(f"MEM Personal Assistant {VERSION}")
+        self.title(f"Karrivan Personal Assistant {VERSION}")
         self.geometry("520x680")
         self.attributes("-topmost", bool(self.cfg["on_top"]))
         self.recording = False
@@ -359,7 +359,7 @@ class App(ctk.CTk):
         self.build_ui()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         for h in self.history[-20:]:
-            self.add_msg("Sen" if h["role"] == "user" else "MEM", h["content"])
+            self.add_msg("Sen" if h["role"] == "user" else "Karrivan", h["content"])
         self.after(80, self.pump)
         self.bind_hotkey()
         self.make_tray()
@@ -412,7 +412,7 @@ class App(ctk.CTk):
     def build_ui(self):
         top = ctk.CTkFrame(self)
         top.pack(fill="x", padx=10, pady=(10, 4))
-        ctk.CTkLabel(top, text="MEM", font=ctk.CTkFont(size=20, weight="bold")).pack(side="left", padx=8)
+        ctk.CTkLabel(top, text="Karrivan", font=ctk.CTkFont(size=20, weight="bold")).pack(side="left", padx=8)
         self.status = ctk.CTkLabel(top, text="Hazır", anchor="w")
         self.status.pack(side="left", padx=8, fill="x", expand=True)
         ctk.CTkButton(top, text="Ayarlar", width=70, command=self.open_settings).pack(side="right", padx=6, pady=6)
@@ -512,7 +512,7 @@ class App(ctk.CTk):
                 pystray.MenuItem("Dinle / Durdur", lambda: self.toggle_record()),
                 pystray.MenuItem("Çıkış", lambda: self.ui(self.quit_app)),
             )
-            self.tray = pystray.Icon(APP, img, "MEM", menu)
+            self.tray = pystray.Icon(APP, img, "Karrivan", menu)
             self.tray.run_detached()
         except Exception as e:
             self.tray = None
@@ -666,7 +666,7 @@ class App(ctk.CTk):
         return "✍ Dikte açık" if self.dictation else "Hazır"
 
     def deliver(self, reply, say=None):
-        self.add_msg("MEM", reply)
+        self.add_msg("Karrivan", reply)
         self.set_status(self.idle_status())
         spoken = reply if say is None else say
         if self.cfg["speak"] and spoken:
@@ -722,7 +722,7 @@ class App(ctk.CTk):
     def ask_ai(self, text, hist=True):
         if not self.cfg["groq_key"]:
             return "Önce Ayarlar'dan Groq anahtarını gir."
-        sysmsg = ("Sen MEM adında, Windows bilgisayarda çalışan kişisel sesli asistansın. "
+        sysmsg = ("Sen Karrivan adında, Windows bilgisayarda çalışan kişisel sesli asistansın. "
                   "Varsayılan olarak Türkçe, kısa ve net cevap ver. Bugün: " + datetime.date.today().isoformat() + ".")
         if self.cfg["memory"]:
             sysmsg += "\nKullanıcı hakkında bilinenler:\n- " + "\n- ".join(self.cfg["memory"])
@@ -738,7 +738,7 @@ class App(ctk.CTk):
     def confirm(self, msg):
         if not self.cfg["confirm_danger"]:
             return True
-        return bool(self.on_main(lambda: messagebox.askyesno("MEM", msg)))
+        return bool(self.on_main(lambda: messagebox.askyesno("Karrivan", msg)))
 
     def open_target(self, target):
         t = str(target).strip().strip('"')
@@ -897,7 +897,7 @@ class App(ctk.CTk):
 
         # ekran görüntüsü
         if "ekran görüntüsü" in t:
-            folder = os.path.join(os.path.expanduser("~"), "Pictures", "MEM")
+            folder = os.path.join(os.path.expanduser("~"), "Pictures", "Karrivan")
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, datetime.datetime.now().strftime("ss_%Y%m%d_%H%M%S.png"))
             ImageGrab.grab().save(path)
@@ -1120,7 +1120,7 @@ class App(ctk.CTk):
         """Ayarlardan bağımsız her zaman sorar (ajanın riskli adımları için)."""
         def ask():
             self.show()
-            return messagebox.askyesno("MEM Offhand: onay gerekiyor", msg, parent=self)
+            return messagebox.askyesno("Karrivan Offhand: onay gerekiyor", msg, parent=self)
         return bool(self.on_main(ask))
 
     def agent_speak(self, text):
@@ -1225,7 +1225,7 @@ class App(ctk.CTk):
         self.ui(self.show)
         try:
             if self.tray:
-                self.tray.notify(text, "MEM")
+                self.tray.notify(text, "Karrivan")
         except Exception:
             pass
         try:
@@ -1500,7 +1500,7 @@ class App(ctk.CTk):
             pyperclip.copy(remote.pretty(c["remote_code"]))
 
         def make_new_code():
-            if messagebox.askyesno("MEM", "Yeni kod üretilsin mi? Telefondaki eski bağlantı çalışmaz olur.", parent=w):
+            if messagebox.askyesno("Karrivan", "Yeni kod üretilsin mi? Telefondaki eski bağlantı çalışmaz olur.", parent=w):
                 c["remote_code"] = remote.new_code()
                 save_cfg(c)
                 code_lbl.configure(text=remote.pretty(c["remote_code"]))
@@ -1546,7 +1546,7 @@ class App(ctk.CTk):
             except ValueError:
                 c["prayer_lead"] = 0
             if old_ssl and not c.get("ssl_verify", True):
-                if not messagebox.askyesno("MEM", "SSL doğrulamasını kapatmak, ağdaki biri Groq anahtarını ve verilerini "
+                if not messagebox.askyesno("Karrivan", "SSL doğrulamasını kapatmak, ağdaki biri Groq anahtarını ve verilerini "
                                                   "okuyabilir demektir. Yalnızca güvendiğin okul/iş ağında ve başka çare yoksa kapat.\n\n"
                                                   "Yine de kapatılsın mı?", parent=w):
                     c["ssl_verify"] = True
@@ -1578,18 +1578,18 @@ class App(ctk.CTk):
                         self.cfg[k] = v
                     save_cfg(self.cfg)
                     self.apply_settings()
-                    messagebox.showinfo("MEM", f"{len(data)} tercih geri yüklendi. Anahtarlar, telefon kodu ve uzaktan yönetim "
+                    messagebox.showinfo("Karrivan", f"{len(data)} tercih geri yüklendi. Anahtarlar, telefon kodu ve uzaktan yönetim "
                                                "izinleri güvenlik için yedekten alınmaz.", parent=w)
                     w.destroy()
                     self.after(200, self.open_settings)
                 else:
-                    messagebox.showwarning("MEM", "Bu dosyada geri yüklenebilir güvenli ayar bulunamadı.", parent=w)
+                    messagebox.showwarning("Karrivan", "Bu dosyada geri yüklenebilir güvenli ayar bulunamadı.", parent=w)
 
         def open_crash():
             if os.path.exists(CRASH_PATH):
                 os.startfile(CRASH_PATH)
             else:
-                messagebox.showinfo("MEM", "Çökme kaydı yok.", parent=w)
+                messagebox.showinfo("Karrivan", "Çökme kaydı yok.", parent=w)
 
         head("Yedek")
         ctk.CTkLabel(f, text="Yedek dosyası yalnızca tercihleri içerir; Groq anahtarı ve telefon kodu yedeğe girmez.", anchor="w",
@@ -1649,7 +1649,7 @@ if __name__ == "__main__":
     if not single_instance():
         if not signal_existing():
             try:
-                ctypes.windll.user32.MessageBoxW(0, "MEM-PC zaten çalışıyor. Sistem tepsisindeki simgeye bak.", "MEM-PC", 0x40)
+                ctypes.windll.user32.MessageBoxW(0, "Karrivan zaten çalışıyor. Sistem tepsisindeki simgeye bak.", "Karrivan", 0x40)
             except Exception:
                 pass
         sys.exit(0)
