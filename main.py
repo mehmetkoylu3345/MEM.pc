@@ -809,6 +809,27 @@ class App(ctk.CTk):
         t = tl(raw).strip().strip(".!?").strip()
         cfg = self.cfg
 
+        # işlem günlüğü (yalnızca bu bilgisayarda, son 200 komutun ilk üç kelimesi)
+        log_path = os.path.join(DATA_DIR, "islem.log")
+        try:
+            with open(log_path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            lines = []
+        if t == "işlem günlüğü":
+            return "\n".join(lines[-20:]) or "Henüz kayıt yok."
+        if t == "işlem günlüğünü temizle":
+            lines = []
+        else:
+            lines.append(time.strftime("%d.%m %H:%M  ") + " ".join(t.split()[:3]))
+        try:
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines[-200:]))
+        except OSError:
+            pass
+        if t == "işlem günlüğünü temizle":
+            return "İşlem günlüğü temizlendi."
+
         r = self.routine_command(t)
         if r:
             return r
