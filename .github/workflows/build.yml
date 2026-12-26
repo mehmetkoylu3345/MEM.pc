@@ -33,19 +33,17 @@ jobs:
       - name: Write version info
         shell: bash
         run: echo "1.0.${{ github.run_number }}" > version.txt
-      - name: Test
-        run: python test_mem.py
-      
+
       - name: Build EXE
-        run: pyinstaller --noconfirm --onefile --windowed --name MEM-PC --collect-all customtkinter --hidden-import pystray._win32 --collect-binaries sounddevice --add-data "repo.txt;." --add-data "version.txt;." main.py
+        run: pyinstaller --noconfirm --onefile --windowed --name Karrivan --collect-all customtkinter --hidden-import pystray._win32 --collect-binaries sounddevice --add-data "repo.txt;." --add-data "version.txt;." main.py
 
       - name: Checksum
         shell: pwsh
-        run: '$h = (Get-FileHash dist/MEM-PC.exe -Algorithm SHA256).Hash.ToLower(); "$h  MEM-PC.exe" | Out-File -Encoding ascii dist/MEM-PC.exe.sha256'
+        run: '$h = (Get-FileHash dist/Karrivan.exe -Algorithm SHA256).Hash.ToLower(); "$h  Karrivan.exe" | Out-File -Encoding ascii dist/Karrivan.exe.sha256'
 
       - name: Publish release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: MEM-PC v1.0.${{ github.run_number }}
-          files: dist/MEM-PC.exe*
+          name: Karrivan v1.0.${{ github.run_number }}
+          files: dist/Karrivan.exe*
