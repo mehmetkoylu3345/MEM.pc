@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Karrivan Personal Assistant - Windows sürümü"""
+import pcplus
 import os, sys, io, re, json, time, wave, queue, ctypes, datetime, threading, webbrowser, subprocess, traceback, html, socket, zipfile
 
 import numpy as np
@@ -343,6 +344,8 @@ class App(ctk.CTk):
             ctk.set_default_color_theme("blue")
         super().__init__()
         self.title(f"Karrivan Personal Assistant {VERSION}")
+        self.cfg_path, self.repo, self.version = CFG_PATH, REPO, VERSION
+        self.after(8000, lambda: pcplus.start(self))
         # customtkinter kendi simgesini geç atadığı için gecikmeli
         self.after(300, lambda: os.path.exists(icon_path()) and self.iconbitmap(icon_path()))
         self.geometry("520x680")
@@ -831,7 +834,7 @@ class App(ctk.CTk):
         if t == "işlem günlüğünü temizle":
             return "İşlem günlüğü temizlendi."
 
-        r = self.routine_command(t)
+        r = pcplus.command(self, t) or self.routine_command(t)
         if r:
             return r
 
