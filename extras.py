@@ -30,11 +30,42 @@ def data_dir(app):
 
 def command(app, t, raw):
     """Ek komutları dener; cevap metni ya da None döner."""
-    for fn in (media_command, weather_command, prayer_command, expense_command, diary_command):
+    for fn in (morning_command, media_command, weather_command, prayer_command, expense_command, diary_command):
         r = fn(app, t, raw)
         if r is not None:
             return r
     return None
+
+
+def morning_command(app, t, raw):
+    if t not in ("günaydın", "sabah özeti", "sabah özetim", "sabah özetimi ver"):
+        return None
+    now = datetime.datetime.now()
+    out = [f"Günaydın. Bugün {now:%d.%m.%Y}, saat {now:%H:%M}."]
+    city = (app.cfg.get("city") or "").strip()
+    if not city:
+        out.append("Hava ve namaz için Ayarlar'dan şehrini seç.")
+    else:
+        try:
+            out.append(weather_text(app, city))
+        except Exception:
+            out.append("Hava durumu alınamadı.")
+        try:
+            nxt = next(((n, d) for n, d in prayer_times(app) if d > now), None)
+            if nxt:
+                out.append(f"Sıradaki vakit: {nxt[0]} {nxt[1]:%H:%M}.")
+        except Exception:
+            out.append("Namaz vakitleri alınamadı.")
+    today = [r for r in app.cfg.get("reminders", [])
+             if datetime.date.fromtimestamp(r["at"]) == now.date()]
+    if today:
+        out.append("Bugünkü hatırlatıcılar:")
+        for r in sorted(today, key=lambda r: r["at"]):
+            when = datetime.datetime.fromtimestamp(r["at"])
+            out.append(f"• {when:%H:%M} {r.get('text', 'Hatırlatıcı')}")
+    else:
+        out.append("Bugün için hatırlatıcın yok.")
+    return "\n".join(out)
 
 
 # ---------------------------------------------------------------- medya
