@@ -234,7 +234,7 @@ class RemoteAgent:
             ok, text = execute(self.app, cmd, args)
         except Exception as e:
             ok, text = False, f"Hata: {e}"
-        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else "Hafıza eşitlendi." if cmd == "mem_sync" and ok else "Wi-Fi aktarımı hazır." if cmd == "lan_start" and ok else "Listeler eşitlendi." if cmd == "list_sync" and ok else clip_text(text, 300)))
+        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else "Hafıza eşitlendi." if cmd == "mem_sync" and ok else "Wi-Fi aktarımı hazır." if cmd == "lan_start" and ok else "Dosya telefona hazırlandı." if cmd == "pull_file" and ok else "Listeler eşitlendi." if cmd == "list_sync" and ok else clip_text(text, 300)))
         self._audit(cmd, args, ok)
         self._publish(k, mid, ok, text)
 
@@ -449,6 +449,27 @@ def execute(app, cmd, args):
         server.listen(1)
         threading.Thread(target=lan_receive, args=(app, server, key, args.get("name")), daemon=True).start()
         return True, json.dumps({"ip": ip, "port": server.getsockname()[1]})
+    if cmd == "pull_file":
+        # yalnızca bu klasöre elle konan dosyalar telefona verilir
+        folder = os.path.join(os.path.expanduser("~"), "Downloads", "Karrivan", "Gonder")
+        os.makedirs(folder, exist_ok=True)
+        files = [e for e in os.scandir(folder) if e.is_file(follow_symlinks=False)]
+        if not files:
+            return False, "Gönderilecek dosya yok. Dosyayı şu klasöre koy: " + folder
+        newest = max(files, key=lambda e: e.stat().st_mtime)
+        if newest.stat().st_size > 2_000_000:
+            return False, "Dosya 2 MB'tan büyük."
+        key = base64.b64decode(args.get("key") or "")
+        if len(key) != 32:
+            return False, "Geçersiz anahtar."
+        nonce = os.urandom(12)
+        with open(newest.path, "rb") as f:
+            body = nonce + AESGCM(key).encrypt(nonce, f.read(), b"mem1f")
+        relay = (app.cfg.get("remote_relay") or DEFAULT_RELAY).strip().rstrip("/")
+        r = requests.put(f"{relay}/kf{os.urandom(16).hex()}", data=body, headers={"Filename": "veri.bin"},
+                         timeout=60, verify=app.cfg.get("ssl_verify", True))
+        r.raise_for_status()
+        return True, json.dumps({"url": r.json()["attachment"]["url"], "name": newest.name})
     if cmd == "get_file":
         relay = (app.cfg.get("remote_relay") or DEFAULT_RELAY).strip().rstrip("/")
         url = str(args.get("url") or "")

@@ -1,5 +1,7 @@
 """Güncelleme bildirimi, ayar yedeği, zamanlı rutinler, pil/disk uyarısı."""
+import base64
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -8,6 +10,7 @@ import threading
 import time
 
 import requests
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 # izin anahtarları yedekten geri yüklenmez: elle açılmalı
 NO_RESTORE = ("groq_key", "remote_code", "remote_enabled", "remote_allow_close", "agent_enabled", "lan_transfer")
@@ -42,7 +45,24 @@ def check_update(app):
         return None
 
 
+def find_phone(app):
+    code = "".join(c for c in str(app.cfg.get("remote_code", "")).upper() if c.isalnum())
+    if not code:
+        return "Önce telefonu eşleştir."
+    sha = lambda s: hashlib.sha256(s.encode()).digest()
+    nonce = os.urandom(12)
+    body = base64.b64encode(nonce + AESGCM(sha("findkey" + code)).encrypt(nonce, str(int(time.time())).encode(), None))
+    relay = (app.cfg.get("remote_relay") or "https://ntfy.sh").strip().rstrip("/")
+    try:
+        requests.post(f"{relay}/kfind{sha('find' + code)[:16].hex()}", data=body, timeout=15).raise_for_status()
+    except Exception:
+        return "Telefona ulaşılamadı."
+    return "Alarm isteği gönderildi. Telefonda “Telefonumu bul” açıksa birkaç saniyede çalar."
+
+
 def command(app, t):
+    if t in ("telefonumu bul", "telefonu bul"):
+        return find_phone(app)
     backup = os.path.join(os.path.expanduser("~"), "Documents", "Karrivan-yedek.json")
     if t in ("güncelleme kontrol", "güncelleme var mı"):
         r = check_update(app)
