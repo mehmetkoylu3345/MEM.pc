@@ -322,6 +322,10 @@ def speak(text, rate=0):
         log_crash(type(e), e, e.__traceback__)
 
 
+def icon_path():
+    return os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "karrivan.ico")
+
+
 class App(ctk.CTk):
     def __init__(self):
         self.cfg = load_cfg()
@@ -338,6 +342,8 @@ class App(ctk.CTk):
             ctk.set_default_color_theme("blue")
         super().__init__()
         self.title(f"Karrivan Personal Assistant {VERSION}")
+        # customtkinter kendi simgesini geç atadığı için gecikmeli
+        self.after(300, lambda: os.path.exists(icon_path()) and self.iconbitmap(icon_path()))
         self.geometry("520x680")
         self.attributes("-topmost", bool(self.cfg["on_top"]))
         self.recording = False
@@ -512,6 +518,10 @@ class App(ctk.CTk):
                 pystray.MenuItem("Dinle / Durdur", lambda: self.toggle_record()),
                 pystray.MenuItem("Çıkış", lambda: self.ui(self.quit_app)),
             )
+            try:
+                img = Image.open(icon_path()).resize((64, 64))
+            except Exception:
+                pass
             self.tray = pystray.Icon(APP, img, "Karrivan", menu)
             self.tray.run_detached()
         except Exception as e:
