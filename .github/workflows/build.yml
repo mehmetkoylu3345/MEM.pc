@@ -35,7 +35,7 @@ jobs:
         run: echo "1.0.${{ github.run_number }}" > version.txt
 
       - name: Build EXE
-        run: pyinstaller --noconfirm --onefile --windowed --name Karrivan --collect-all customtkinter --hidden-import pystray._win32 --collect-binaries sounddevice --add-data "repo.txt;." --add-data "version.txt;." main.py
+        run: pyinstaller --noconfirm --onefile --windowed --name Karrivan --icon karrivan.ico --add-data "karrivan.ico;." --collect-all customtkinter --hidden-import pystray._win32 --collect-binaries sounddevice --add-data "repo.txt;." --add-data "version.txt;." main.py
 
       - name: Checksum
         shell: pwsh
