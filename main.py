@@ -95,6 +95,7 @@ DEFAULTS = {
     "lists": {},
     "reminders": [],
     "remote_enabled": False,
+    "lan_transfer": False,
     "remote_code": "",
     "remote_relay": "https://ntfy.sh",
     "remote_allow_power": False,
@@ -1105,7 +1106,45 @@ class App(ctk.CTk):
             if name == k or (name.startswith(k) and len(name) - len(k) <= 4):
                 if best is None or len(k) > len(best[0]):
                     best = (k, target)
-        return best
+        return best or self.find_start_app(name)
+
+    def start_apps(self):
+        """Başlat menüsündeki tüm uygulamalar (Mağaza uygulamaları dahil); 5 dakika önbellekte."""
+        cache = getattr(self, "_start_apps", None)
+        if cache and time.time() - cache[0] < 300:
+            return cache[1]
+        found = {}
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
+                capture_output=True, timeout=20, creationflags=0x08000000).stdout.decode("utf-8", "replace")
+            rows = json.loads(out)
+            for row in rows if isinstance(rows, list) else [rows]:
+                label, app_id = tl(row["Name"]).strip(), row["AppID"]
+                # komut satırı ve sistem araçları bu yolla açılmaz
+                if re.search(r"powershell|terminal|komut|command|\bcmd\b|regedit|registry|kayıt defteri|wsl|ubuntu|bash|python|kaldır|uninstall|çalıştır$|^run$",
+                             label + " " + app_id.lower()):
+                    continue
+                found[label] = "shell:AppsFolder\\" + app_id
+        except Exception as e:
+            log_crash(type(e), e, e.__traceback__)
+        self._start_apps = (time.time(), found)
+        return found
+
+    def find_start_app(self, name):
+        name = name.strip()
+        if len(name) < 3:
+            return None
+        apps = self.start_apps()
+        if name in apps:
+            return name, apps[name]
+        # "chrome" -> "google chrome": kelime başından eşleşen en kısa ad
+        hits = [k for k in apps if re.search(r"\b" + re.escape(name), k)]
+        if not hits:
+            return None
+        k = min(hits, key=len)
+        return k, apps[k]
 
     def proc_name(self, target):
         t = target.strip().strip('"')

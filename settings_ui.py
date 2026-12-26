@@ -85,6 +85,7 @@ PAGES = [
         C("phone_status"),
         S("remote_enabled", "switch", "Telefondan yönetime izin ver", "Açıkken telefon uygulaması şifreli bağlantıyla komut gönderebilir. Kapalıyken hiçbir komut kabul edilmez.", kw="uzaktan telefon"),
         C("phone_code", requires=REMOTE),
+        S("lan_transfer", "switch", "Wi-Fi ile dosya alımı", "Telefon aynı ağdayken 30 MB'a kadar dosyayı doğrudan gönderir. Windows Güvenlik Duvarı sorarsa yalnızca özel ağlara izin ver.", requires=REMOTE),
         S("remote_allow_close", "switch", "Uzaktan program kapatmaya izin ver", "Telefondan 'Chrome'u kapat' gibi komutlar (program nazikçe kapatılır).", requires=REMOTE),
         S("remote_allow_power", "switch", "Uzaktan kapat / yeniden başlat / uyut'a izin ver", "Bilgisayarı telefondan kapatabilirsin. Telefon uygulaması ayrıca onay sorar.",
           requires=REMOTE, danger=True),
@@ -128,7 +129,7 @@ PAGES = [
     ("about", "ℹ️", "Hakkında", "Sürüm, kayıt dosyaları ve araçlar", [C("about")]),
 ]
 SECTIONS = {"autostart": "Başlangıç", "on_top": "Pencere ve onaylar", "groq_key": "Bağlantı", "model": "Modeller", "language": "Diller",
-            "mode": "Dinleme", "mic_device": "Mikrofon", "speak": "Sesli cevap", "remote_enabled": "İzinler", "remote_relay": "Gelişmiş",
+            "mode": "Dinleme", "mic_device": "Mikrofon", "speak": "Sesli cevap", "remote_enabled": "İzinler", "lan_transfer": "Dosya aktarımı", "remote_relay": "Gelişmiş",
             "agent_enabled": "Çalıştırma", "agent_vision": "Görsel mod", "agent_max_steps": "Sınırlar", "city": "Konum ve namaz"}
 for _p in PAGES:
     for _sp in _p[4]:
@@ -183,6 +184,7 @@ class SettingsWindow(ctk.CTkToplevel):
         for i, pg in enumerate(PAGES[:9]):
             self.bind(f"<Control-Key-{i + 1}>", lambda e, p=pg[0]: self.show_page(p))
         self.protocol("WM_DELETE_WINDOW", self.try_close)
+        self.bind("<Escape>", lambda e: self.try_close())
         self.bind("<Control-s>", lambda e: self.commit(False))
         self.bind("<Escape>", lambda e: self.try_close())
         self.bind("<Control-f>", lambda e: self.search_entry.focus_set())
@@ -979,7 +981,7 @@ class SettingsWindow(ctk.CTkToplevel):
         ctk.CTkLabel(root, text="Hızlı ayarlar", font=self.f_label, text_color=ACCENT).pack(anchor="w", padx=8, pady=(14, 2))
         quick = ctk.CTkFrame(root, corner_radius=16, fg_color=CARD)
         quick.pack(fill="x", padx=2, pady=5)
-        for key, label in [("speak", "Cevapları sesli oku"), ("autostart", "Windows ile başlat"), ("tray", "Kapatınca tepsiye küçül"), ("prayer_alerts", "Namaz vakti uyarıları")]:
+        for key, label in [("speak", "Cevapları sesli oku"), ("lan_transfer", "Wi-Fi ile dosya alımı"), ("autostart", "Windows ile başlat"), ("tray", "Kapatınca tepsiye küçül"), ("prayer_alerts", "Namaz vakti uyarıları")]:
             v = ctk.BooleanVar(value=bool(d.get(key)))
             ctk.CTkSwitch(quick, text=label, variable=v, command=lambda k=key, v=v: self.set(k, v.get())).pack(anchor="w", padx=18, pady=9)
         return root

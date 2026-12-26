@@ -234,7 +234,7 @@ class RemoteAgent:
             ok, text = execute(self.app, cmd, args)
         except Exception as e:
             ok, text = False, f"Hata: {e}"
-        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else "Hafıza eşitlendi." if cmd == "mem_sync" and ok else "Listeler eşitlendi." if cmd == "list_sync" and ok else clip_text(text, 300)))
+        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else "Hafıza eşitlendi." if cmd == "mem_sync" and ok else "Wi-Fi aktarımı hazır." if cmd == "lan_start" and ok else "Listeler eşitlendi." if cmd == "list_sync" and ok else clip_text(text, 300)))
         self._audit(cmd, args, ok)
         self._publish(k, mid, ok, text)
 
@@ -286,6 +286,46 @@ def _clamp(v, lo, hi, default):
         return max(lo, min(hi, int(v)))
     except Exception:
         return default
+
+
+def save_file(name, data):
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", str(name or "dosya")).strip(". ")[-100:] or "dosya"
+    folder = os.path.join(os.path.expanduser("~"), "Downloads", "Karrivan")
+    os.makedirs(folder, exist_ok=True)
+    stem, ext = os.path.splitext(name)
+    path, i = os.path.join(folder, name), 1
+    while os.path.exists(path):
+        path, i = os.path.join(folder, f"{stem} ({i}){ext}"), i + 1
+    with open(path, "wb") as f:  # yalnızca kaydedilir, açılmaz
+        f.write(data)
+    return path
+
+
+def lan_receive(app, server, key, name):
+    """Tek dosya alır; yalnızca doğru anahtarla şifrelenmiş veri kabul edilir."""
+    deadline = time.time() + 90
+    with server:
+        while time.time() < deadline:
+            try:
+                server.settimeout(max(1, deadline - time.time()))
+                conn, peer = server.accept()
+                with conn:
+                    if not ipaddress.ip_address(peer[0]).is_private:
+                        continue
+                    conn.settimeout(20)
+                    buf = bytearray()
+                    while len(buf) <= 31_500_000:
+                        part = conn.recv(65536)
+                        if not part:
+                            break
+                        buf += part
+                    data = AESGCM(key).decrypt(bytes(buf[:12]), bytes(buf[12:]), b"mem1f")
+                    path = save_file(name, data)
+                    conn.sendall(("Kaydedildi: " + path).encode("utf-8"))
+                app.ui(lambda: app.add_msg("📥", "Dosya alındı: " + path))
+                return
+            except Exception:
+                continue
 
 
 def execute(app, cmd, args):
@@ -395,6 +435,33 @@ def execute(app, cmd, args):
             return False, "Özet boş."
         app.ui(lambda: app.add_msg("🔔", "Telefon bildirimleri:\n" + text))
         return True, "Özet bilgisayarda gösterildi."
+    if cmd == "lan_start":
+        if not app.cfg.get("lan_transfer"):
+            return False, "Bilgisayarda Wi-Fi ile dosya alımı kapalı (Ayarlar > Telefon)."
+        key = base64.b64decode(args.get("key") or "")
+        if len(key) != 32:
+            return False, "Geçersiz anahtar."
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.168.255.255", 9))
+            ip = probe.getsockname()[0]
+        server = socket.socket()
+        server.bind((ip, 0))
+        server.listen(1)
+        threading.Thread(target=lan_receive, args=(app, server, key, args.get("name")), daemon=True).start()
+        return True, json.dumps({"ip": ip, "port": server.getsockname()[1]})
+    if cmd == "get_file":
+        relay = (app.cfg.get("remote_relay") or DEFAULT_RELAY).strip().rstrip("/")
+        url = str(args.get("url") or "")
+        if not url.startswith(relay + "/file/"):
+            return False, "Dosya adresi kabul edilmedi."
+        r = requests.get(url, timeout=60, verify=app.cfg.get("ssl_verify", True))
+        r.raise_for_status()
+        if len(r.content) > 2_100_000:
+            return False, "Dosya çok büyük."
+        key = base64.b64decode(args.get("key") or "")
+        data = AESGCM(key).decrypt(r.content[:12], r.content[12:], b"mem1f")
+        path = save_file(args.get("name"), data)
+        return True, "Kaydedildi: " + path
     if cmd == "find_file":
         q = str(args.get("text", "")).strip()
         return True, app.remote_find(q) if q else "Ne arayayım?"
