@@ -234,7 +234,7 @@ class RemoteAgent:
             ok, text = execute(self.app, cmd, args)
         except Exception as e:
             ok, text = False, f"Hata: {e}"
-        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else "Hafıza eşitlendi." if cmd == "mem_sync" and ok else clip_text(text, 300)))
+        self.app.add_msg("📱", ("✅ " if ok else "⚠️ ") + ("Pano telefona gönderildi." if cmd == "get_clip" and ok else "Hafıza eşitlendi." if cmd == "mem_sync" and ok else "Listeler eşitlendi." if cmd == "list_sync" and ok else clip_text(text, 300)))
         self._audit(cmd, args, ok)
         self._publish(k, mid, ok, text)
 
@@ -370,6 +370,24 @@ def execute(app, cmd, args):
         for x in reversed(mine):  # en yeniler önce, cevap sınırına sığdığı kadar
             if x not in theirs and len(json.dumps(back + [x], ensure_ascii=False)) <= 1150:
                 back.append(x)
+        return True, json.dumps(back, ensure_ascii=False)
+    if cmd == "list_sync":
+        import extras
+        theirs = args.get("lists") or {}
+        mine = extras.lists_load(app)
+        back = {}
+        for name, items in mine.items():
+            for x in items:
+                if x in theirs.get(name, []):
+                    continue
+                trial = {k: list(v) for k, v in back.items()}
+                trial.setdefault(name, []).append(x)
+                if len(json.dumps(trial, ensure_ascii=False)) <= 1150:
+                    back = trial
+        for name, items in theirs.items():
+            dst = mine.setdefault(str(name)[:40], [])
+            dst += [str(x)[:200] for x in items if str(x)[:200] not in dst]
+        extras.lists_save(app, mine)
         return True, json.dumps(back, ensure_ascii=False)
     if cmd == "find_file":
         q = str(args.get("text", "")).strip()

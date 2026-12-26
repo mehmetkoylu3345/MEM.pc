@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """MEM-PC ek özellikleri: medya, hava durumu, günlük, harcama defteri, namaz vakitleri."""
 import os
+import json
 import re
 import csv
 import time
@@ -30,7 +31,7 @@ def data_dir(app):
 
 def command(app, t, raw):
     """Ek komutları dener; cevap metni ya da None döner."""
-    for fn in (morning_command, media_command, weather_command, prayer_command, expense_command, diary_command):
+    for fn in (morning_command, list_command, media_command, weather_command, prayer_command, expense_command, diary_command):
         r = fn(app, t, raw)
         if r is not None:
             return r
@@ -66,6 +67,44 @@ def morning_command(app, t, raw):
     else:
         out.append("Bugün için hatırlatıcın yok.")
     return "\n".join(out)
+
+
+def lists_path(app):
+    return os.path.join(data_dir(app), "lists.json")
+
+
+def lists_load(app):
+    try:
+        with open(lists_path(app), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def lists_save(app, data):
+    with open(lists_path(app), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
+def list_command(app, t, raw):
+    if t == "listeler":
+        data = lists_load(app)
+        return "\n".join(f"{k}: {', '.join(v)}" for k, v in data.items() if v) or "Listelerin boş."
+    m = re.match(r"^(\S+) listes(?:ine (.+) ekle|inden (.+) sil)$", t)
+    if not m:
+        return None
+    name, add, rem = m.groups()
+    data = lists_load(app)
+    items = data.setdefault(name, [])
+    if add:
+        if add not in items:
+            items.append(add)
+    elif rem in items:
+        items.remove(rem)
+    else:
+        return f"{name} listesinde “{rem}” yok."
+    lists_save(app, data)
+    return f"{name} listesi güncellendi."
 
 
 # ---------------------------------------------------------------- medya
