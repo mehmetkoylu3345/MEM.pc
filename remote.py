@@ -389,6 +389,12 @@ def execute(app, cmd, args):
             dst += [str(x)[:200] for x in items if str(x)[:200] not in dst]
         extras.lists_save(app, mine)
         return True, json.dumps(back, ensure_ascii=False)
+    if cmd == "notif_show":
+        text = str(args.get("text") or "").strip()[:1500]
+        if not text:
+            return False, "Özet boş."
+        app.ui(lambda: app.add_msg("🔔", "Telefon bildirimleri:\n" + text))
+        return True, "Özet bilgisayarda gösterildi."
     if cmd == "find_file":
         q = str(args.get("text", "")).strip()
         return True, app.remote_find(q) if q else "Ne arayayım?"

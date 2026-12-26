@@ -3,6 +3,8 @@
 import os
 import json
 import re
+import webbrowser
+from urllib.parse import quote
 import csv
 import time
 import datetime
@@ -31,7 +33,7 @@ def data_dir(app):
 
 def command(app, t, raw):
     """Ek komutları dener; cevap metni ya da None döner."""
-    for fn in (morning_command, list_command, media_command, weather_command, prayer_command, expense_command, diary_command):
+    for fn in (morning_command, list_command, mail_command, media_command, weather_command, prayer_command, expense_command, diary_command):
         r = fn(app, t, raw)
         if r is not None:
             return r
@@ -105,6 +107,23 @@ def list_command(app, t, raw):
         return f"{name} listesinde “{rem}” yok."
     lists_save(app, data)
     return f"{name} listesi güncellendi."
+
+
+def mail_command(app, t, raw):
+    m = re.match(r"^\s*e-?posta (?:yaz|tasla[ğg]ı)\s*[:,]?\s+(.+)$", raw.strip(), re.I)
+    if not m:
+        return None
+    try:
+        text = app.chat_call([
+            {"role": "system", "content": "Kısa ve kibar bir Türkçe e-posta taslağı yaz. İlk satır 'Konu: ...' olsun. Bilmediğin bilgiyi uydurma, [köşeli parantez] bırak."},
+            {"role": "user", "content": m.group(1)}], app.cfg["model"], 0.4).strip()
+    except Exception as e:
+        return f"Taslak hazırlanamadı: {e}"
+    first, _, body = text.partition("\n")
+    subject = first.split(":", 1)[-1].strip()
+    # gönderme yok: yalnızca e-posta programında taslak açılır
+    webbrowser.open(f"mailto:?subject={quote(subject)}&body={quote(body.strip()[:1500])}")
+    return f"Taslak (göndermeden önce kontrol et):\n{text}"
 
 
 # ---------------------------------------------------------------- medya
